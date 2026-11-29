@@ -84,7 +84,8 @@
             "group": "Resources",
             "pages": [
               "resources/faq",
-              "resources/glossary"
+              "resources/glossary",
+              "resources/validation"
             ]
           }
         ]

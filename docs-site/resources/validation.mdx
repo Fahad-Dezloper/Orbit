@@ -1,0 +1,81 @@
+---
+title: "Validation"
+description: "Orbit's depth figures checked against executable quotes from independent routers."
+---
+
+Orbit computes depth itself from order books and pool state. This page checks those figures
+against what independent routers say the same sale would actually return, using a script
+anyone can rerun: [`scripts/validate-depth.py`](https://github.com/Fahad-Dezloper/Orbit/blob/main/scripts/validate-depth.py).
+
+```bash
+python3 -I scripts/validate-depth.py               # markdown report
+python3 -I scripts/validate-depth.py --json out.json
+```
+
+Python 3 standard library only, HTTP GETs only, sequential and rate-limited.
+
+## Method
+
+For each asset with a reference price and nonzero depth, at the 2% and 10% bands:
+
+1. Take Orbit's exit in USD and convert it to tokens: `amount = exit / reference`.
+2. Ask two routers what selling `amount` returns in USDC:
+   - **Stellar Broker** (`api.stellar.broker/quote`): splits across SDEX, classic AMMs and
+     Soroban pools.
+   - **Horizon** (`/paths/strict-send`): SDEX books and classic AMMs only, one path, and the
+     path must absorb the whole sale.
+3. Report the implied drop `1 - quote / (amount x reference)`. Within the band means the
+   router did at least as well as Orbit's figure.
+
+Three further checks:
+
+- **Orbit's claim as stated**: sell Orbit's total `base_sold`, compare with Orbit's exit.
+- **Per-pool recomputation**: every Aquarius constant-product and stable pool Orbit credits is
+  recomputed from the reserves, fee and amplification Aquarius's own API reports.
+- **XLM legs**: exit paid in XLM is quoted XLM to USDC, to show the cost of converting it.
+
+A router finds one best route over the venues it knows; Orbit sums each venue's exit at the
+same floor. A router doing worse can mean it does not see a pool Orbit reads; doing better can
+mean it uses venues Orbit does not count. Neither is proof alone, so each venue is checked too.
+
+## Results, 30 Nov 2026
+
+Orbit run of 29 Nov 18:20 UTC, quotes at 18:50 UTC. Full output:
+[`docs/measurements/2026-11-30-validation.md`](https://github.com/Fahad-Dezloper/Orbit/blob/main/docs/measurements/2026-11-30-validation.md).
+
+| Asset | Band | Orbit exit | Broker drop | Horizon drop | Independent check |
+| --- | ---: | ---: | ---: | ---: | --- |
+| USTRY | 10% | $374,202 | 20.8% | 29.1% | SDEX and Aquarius legs both reproduce |
+| CETES | 10% | $383,879 | 20.3% | 28.6% | SDEX and Aquarius legs both reproduce |
+| TESOURO | 10% | $58,417 | 5.5% | 9.5% | both routers inside the band |
+| USDY | 10% | $109,093 | 21.6% | 97.6% | Aquarius pool reproduces |
+| EURC | 10% | $268,440 | 16.7% | 24.7% | Soroswap legs not checked |
+| PYUSD | 10% | $3.05M | 20.2% | 99.8% | stable pool reproduces within $24 |
+| USDGLO | 10% | $160,033 | 20.1% | 99.4% | stable pool reproduces |
+| AQUA | 10% | $224,334 | 23.9% | 35.5% | pools reproduce; XLM costs 4.1% to convert |
+| SolvBTC | 10% | $280,221 | not quotable | not quotable | pool reproduces; XLM costs 9.9% to convert |
+| deJAAA, deJTRSY | 10% | $1.61M, $1.50M | not quotable | not quotable | none available |
+
+**Where Orbit agrees.** Every venue that could be checked reproduces: each SDEX/USDC leg
+equals Horizon's quote for the same sale, and each Aquarius constant-product and stable pool
+matches its recomputation to four digits. TESOURO is inside the band on both routers.
+
+**Why the routers do worse.** Horizon cannot see Soroban pools, so for USDY, PYUSD and USDGLO
+it finds almost nothing. Stellar Broker's public estimate under-routes Soroban pools: its
+quotes settle near 80% of value for every pool-heavy asset, even at sizes that barely move the
+pool ($100 of USDGLO returned $94.61; the stable pool returns $99.89). For USTRY and CETES it
+returns 0.85 of the sum of two venues that each reproduce on their own.
+
+**Where Orbit is conservative.** Stable pools are sampled only up to 80% of their USDC, so
+PYUSD, USDGLO and USDx credit nothing beyond 2% though the pools would give more.
+
+**Where Orbit may overstate.**
+
+- **XLM is valued at the mid.** Proceeds from XLM-paired venues are counted at the XLM/USDC
+  mid with no cost to convert them. SolvBTC's 10% exit is 2.27M XLM; turned into USDC it
+  fetches 9.9% less, so the seller ends about 19% below the reference. AQUA loses 4.1%. At
+  2% the cost is under 0.5%.
+- **One venue, one price.** USDY, USDGLO, oUSD, SolvBTC, deJAAA and deJTRSY have a single
+  qualifying venue, so that venue sets its own reference.
+- **Unchecked venues.** Sushi v3 (deJAAA, deJTRSY), Aquarius concentrated pools and Soroswap
+  pools are not covered by either router or by the script's recomputation.
