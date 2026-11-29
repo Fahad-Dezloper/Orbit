@@ -66,20 +66,66 @@ impl Protocol {
 }
 
 /// The asset a pool pairs against, used to convert its output to USD.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Written in `assets.toml` as a plain code: `"USDC"` and `"XLM"` are the two price units;
+/// any other code names a token declared in a `[[counter]]` table, which says which issuer
+/// it is and which pool prices it in USDC ([`crate::counters`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Counter {
-    #[serde(rename = "USDC")]
     Usdc,
-    #[serde(rename = "XLM")]
     Xlm,
+    /// A declared counter token, by code.
+    Token(String),
 }
 
 impl Counter {
-    pub fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Counter::Usdc => "USDC",
             Counter::Xlm => "XLM",
+            Counter::Token(code) => code,
         }
+    }
+
+    pub fn from_code(code: &str) -> Counter {
+        match code {
+            "USDC" => Counter::Usdc,
+            "XLM" => Counter::Xlm,
+            other => Counter::Token(other.to_string()),
+        }
+    }
+}
+
+impl Serialize for Counter {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.code())
+    }
+}
+
+impl<'de> Deserialize<'de> for Counter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Counter, D::Error> {
+        let code = String::deserialize(d)?;
+        if code.is_empty() {
+            return Err(serde::de::Error::custom("empty counter code"));
+        }
+        Ok(Counter::from_code(&code))
+    }
+}
+
+/// The contract address of a pool's counter on `passphrase`'s network, derived locally for
+/// XLM and classic assets.
+pub fn counter_address(counter: Token<'_>, passphrase: &str) -> Result<String, IngestError> {
+    match counter {
+        Token::Native => soroban::sac_address(Token::Native, passphrase),
+        Token::Credit(a) => a.token_address(passphrase),
+    }
+}
+
+/// How many of the counter's smallest units make one [`Fx`] raw unit (see [`asset_scale`]).
+fn counter_scale(rpc: &SorobanRpc, counter: Token<'_>, address: &str) -> Result<i128, IngestError> {
+    match counter {
+        Token::Native => Ok(1),
+        Token::Credit(a) => asset_scale(rpc, a, address),
     }
 }
 
@@ -152,18 +198,15 @@ fn scale_down(v: Fx, scale: i128) -> Result<Fx, IngestError> {
 }
 
 /// Reads one pool's reserves from the side of a seller of `asset`, after checking that the
-/// pool really holds `asset` and its counter.
+/// pool really holds `asset` and `counter` (the token `spec.counter` resolves to).
 pub fn read_pool(
     rpc: &SorobanRpc,
     spec: &PoolSpec,
     asset: &Asset,
-    usdc: &Asset,
+    counter: Token<'_>,
 ) -> Result<CpPool, IngestError> {
     let want_asset = asset.token_address(rpc.passphrase())?;
-    let want_counter = match spec.counter {
-        Counter::Usdc => soroban::sac_address(Token::Credit(usdc), rpc.passphrase())?,
-        Counter::Xlm => soroban::sac_address(Token::Native, rpc.passphrase())?,
-    };
+    let want_counter = counter_address(counter, rpc.passphrase())?;
     let c = &spec.contract;
     let key = (rpc.passphrase().to_string(), c.clone());
     let cached = meta_cache().lock().ok().and_then(|m| {
@@ -180,6 +223,7 @@ pub fn read_pool(
     }
     let reserves = soroban::amounts(&rpc.read(c, "get_reserves", vec![])?)?;
     let scale = asset_scale(rpc, asset, &want_asset)?;
+    let cscale = counter_scale(rpc, counter, &want_counter)?;
     let mut pool = pool_from(
         spec,
         &tokens,
@@ -189,8 +233,9 @@ pub fn read_pool(
         &want_counter,
     )?;
     pool.reserve_asset = scale_down(pool.reserve_asset, scale)?;
+    pool.reserve_counter = scale_down(pool.reserve_counter, cscale)?;
     let held_asset = scale_down(held_balance(rpc, &want_asset, c)?, scale)?;
-    let held_counter = held_balance(rpc, &want_counter, c)?;
+    let held_counter = scale_down(held_balance(rpc, &want_counter, c)?, cscale)?;
     let pool = check_held(spec, pool, held_asset, held_counter)?;
     // Only metadata that passed verification is cached.
     if let Ok(mut m) = meta_cache().lock() {
@@ -318,21 +363,22 @@ fn reject(spec: &PoolSpec, why: impl std::fmt::Display) -> IngestError {
     }
 }
 
-/// Reads any pinned pool according to its kind.
+/// Reads any pinned pool according to its kind. `counter` is the token `spec.counter`
+/// resolves to (XLM, USDC, or a declared counter token).
 pub fn read_pool_state(
     rpc: &SorobanRpc,
     spec: &PoolSpec,
     asset: &Asset,
-    usdc: &Asset,
+    counter: Token<'_>,
 ) -> Result<PoolState, IngestError> {
     match spec.kind {
         PoolKind::ConstantProduct => {
-            read_pool(rpc, spec, asset, usdc).map(PoolState::ConstantProduct)
+            read_pool(rpc, spec, asset, counter).map(PoolState::ConstantProduct)
         }
         PoolKind::Quoted if spec.protocol == Protocol::Sushi => {
-            read_sushi_pool(rpc, spec, asset, usdc).map(PoolState::Quoted)
+            read_sushi_pool(rpc, spec, asset, counter).map(PoolState::Quoted)
         }
-        PoolKind::Quoted => read_quoted_pool(rpc, spec, asset, usdc).map(PoolState::Quoted),
+        PoolKind::Quoted => read_quoted_pool(rpc, spec, asset, counter).map(PoolState::Quoted),
     }
 }
 
@@ -392,13 +438,10 @@ pub fn read_quoted_pool(
     rpc: &SorobanRpc,
     spec: &PoolSpec,
     asset: &Asset,
-    usdc: &Asset,
+    counter: Token<'_>,
 ) -> Result<QuotedPool, IngestError> {
     let want_asset = asset.token_address(rpc.passphrase())?;
-    let want_counter = match spec.counter {
-        Counter::Usdc => soroban::sac_address(Token::Credit(usdc), rpc.passphrase())?,
-        Counter::Xlm => soroban::sac_address(Token::Native, rpc.passphrase())?,
-    };
+    let want_counter = counter_address(counter, rpc.passphrase())?;
     let c = &spec.contract;
     let kind = soroban::as_symbol(&rpc.read(c, "pool_type", vec![])?)?;
     if kind != "concentrated" && kind != "stable" {
@@ -422,9 +465,13 @@ pub fn read_quoted_pool(
         ));
     };
     let reserves = soroban::amounts(&rpc.read(c, "get_reserves", vec![])?)?;
-    let counter_reserve = *reserves
-        .get(out_idx as usize)
-        .ok_or_else(|| reject(spec, "missing reserve"))?;
+    let cscale = counter_scale(rpc, counter, &want_counter)?;
+    let counter_reserve = scale_down(
+        *reserves
+            .get(out_idx as usize)
+            .ok_or_else(|| reject(spec, "missing reserve"))?,
+        cscale,
+    )?;
     if counter_reserve.is_zero() {
         return QuotedPool::new(vec![]).map_err(IngestError::from);
     }
@@ -433,7 +480,10 @@ pub fn read_quoted_pool(
     // fractions of the counter reserve converted at that price.
     let scale = asset_scale(rpc, asset, &want_asset)?;
     let one = Fx::ONE;
-    let probe_out = quote(rpc, c, in_idx, out_idx, one, scale)?;
+    let quote_at = |base_in: Fx| -> Result<Fx, IngestError> {
+        scale_down(quote(rpc, c, in_idx, out_idx, base_in, scale)?, cscale)
+    };
+    let probe_out = quote_at(one)?;
     if probe_out.is_zero() {
         return QuotedPool::new(vec![]).map_err(IngestError::from);
     }
@@ -444,7 +494,7 @@ pub fn read_quoted_pool(
     let outs: Vec<Result<Fx, IngestError>> = std::thread::scope(|s| {
         let handles: Vec<_> = sizes
             .iter()
-            .map(|&size| s.spawn(move || quote(rpc, c, in_idx, out_idx, size, scale)))
+            .map(|&size| s.spawn(move || quote_at(size)))
             .collect();
         handles
             .into_iter()
@@ -467,7 +517,7 @@ pub fn read_quoted_pool(
         }
     }
     // A pool cannot pay out more of the counter than the counter contract says it holds.
-    let held_counter = held_balance(rpc, &want_counter, c)?;
+    let held_counter = scale_down(held_balance(rpc, &want_counter, c)?, cscale)?;
     if let Some(s) = samples.iter().find(|s| s.counter_out > held_counter) {
         return Err(reject(
             spec,
@@ -563,13 +613,10 @@ pub fn read_sushi_pool(
     rpc: &SorobanRpc,
     spec: &PoolSpec,
     asset: &Asset,
-    usdc: &Asset,
+    counter: Token<'_>,
 ) -> Result<QuotedPool, IngestError> {
     let want_asset = asset.token_address(rpc.passphrase())?;
-    let want_counter = match spec.counter {
-        Counter::Usdc => soroban::sac_address(Token::Credit(usdc), rpc.passphrase())?,
-        Counter::Xlm => soroban::sac_address(Token::Native, rpc.passphrase())?,
-    };
+    let want_counter = counter_address(counter, rpc.passphrase())?;
     let c = &spec.contract;
     let t0 = soroban::contract_address(&rpc.read(c, "token0", vec![])?)?;
     let t1 = soroban::contract_address(&rpc.read(c, "token1", vec![])?)?;
@@ -585,6 +632,7 @@ pub fn read_sushi_pool(
     };
     let decimals = soroban::as_u32(&rpc.read(&want_asset, "decimals", vec![])?)?;
     let scale = unit_scale(decimals)?;
+    let cscale = counter_scale(rpc, counter, &want_counter)?;
     let limit = if zero_for_one {
         u256_val(&MIN_SQRT_RATIO_PLUS_1.to_string())?
     } else {
@@ -607,10 +655,10 @@ pub fn read_sushi_pool(
                 limit.clone(),
             ],
         )?;
-        Fx::from_raw(sushi_out(&v, zero_for_one)?).map_err(IngestError::from)
+        scale_down(Fx::from_raw(sushi_out(&v, zero_for_one)?)?, cscale)
     };
 
-    let held_counter = held_balance(rpc, &want_counter, c)?;
+    let held_counter = scale_down(held_balance(rpc, &want_counter, c)?, cscale)?;
     if held_counter.is_zero() {
         return QuotedPool::new(vec![]).map_err(IngestError::from);
     }
@@ -786,7 +834,7 @@ mod tests {
         rpc.check_network().unwrap();
         for p in &reg.pools {
             let asset = reg.assets.iter().find(|a| a.code == p.asset).unwrap();
-            match read_pool_state(&rpc, p, asset, &reg.usdc)
+            match read_pool_state(&rpc, p, asset, reg.counter_token(&p.counter).unwrap())
                 .unwrap_or_else(|e| panic!("{} {}: {e}", p.asset, p.contract))
             {
                 PoolState::ConstantProduct(pool) => {
@@ -794,6 +842,40 @@ mod tests {
                 }
                 PoolState::Quoted(q) => assert!(q.samples.len() > 1, "{}", p.contract),
             }
+        }
+    }
+
+    /// Live, read-only: every pool against a declared counter token, and every counter's
+    /// pricing pool, passes on-chain verification. `--ignored` to run.
+    #[test]
+    #[ignore]
+    fn live_counter_token_pools_verify() {
+        let reg =
+            crate::registry::Registry::from_toml(include_str!("../../../assets.toml")).unwrap();
+        let rpc = SorobanRpc::mainnet(soroban::DEFAULT_MAINNET_RPC);
+        rpc.check_network().unwrap();
+        for p in reg
+            .pools
+            .iter()
+            .filter(|p| matches!(p.counter, Counter::Token(_)))
+        {
+            let asset = reg.assets.iter().find(|a| a.code == p.asset).unwrap();
+            read_pool_state(&rpc, p, asset, reg.counter_token(&p.counter).unwrap())
+                .unwrap_or_else(|e| panic!("{} {}: {e}", p.asset, p.contract));
+        }
+        for c in &reg.counters {
+            let price = crate::counters::read_counter_price(&rpc, c, &reg.usdc);
+            assert!(
+                !matches!(
+                    price,
+                    crate::counters::CounterPrice::Unavailable {
+                        transient: true,
+                        ..
+                    }
+                ),
+                "{}: {price:?}",
+                c.token.code
+            );
         }
     }
 }

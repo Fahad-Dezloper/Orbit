@@ -13,6 +13,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::counters::{
+    read_counter_price, CounterPrice, CounterPrices, CounterQuote, CounterReading, CounterSpec,
+};
 use crate::error::IngestError;
 use crate::horizon::Horizon;
 use crate::lenders::{read_lender, LenderReserve};
@@ -47,6 +50,10 @@ pub struct Run {
     /// Unix seconds at the end of the run.
     pub measured_at: u64,
     pub xlm_usd: String,
+    /// USD prices of the declared counter tokens this run used, or why each had none.
+    /// Absent in runs stored before other counters were read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counters: Vec<CounterReading>,
     /// Which venues were read, in words.
     pub venues: String,
     pub reports: Vec<AssetReport>,
@@ -88,11 +95,31 @@ pub fn measure_all(
         .filter(|a| opts.only.as_deref().is_none_or(|c| c == a.code))
         .collect();
 
-    // One stellar.toml fetch per issuer domain, all domains in parallel.
+    // Declared counter tokens that a selected asset's pools pair against. Without an RPC no
+    // pool is read, so none is needed.
+    let needed: Vec<&CounterSpec> = match rpc {
+        None => Vec::new(),
+        Some(_) => reg
+            .counters
+            .iter()
+            .filter(|c| {
+                reg.pools.iter().any(|p| {
+                    p.counter.code() == c.token.code && selected.iter().any(|a| a.code == p.asset)
+                })
+            })
+            .collect(),
+    };
+
+    // One stellar.toml fetch per issuer domain, all domains in parallel. Counter tokens are
+    // confirmed by their issuer's file exactly like measured assets.
     let domains: BTreeSet<&str> = if opts.skip_sep1 {
         BTreeSet::new()
     } else {
-        selected.iter().map(|a| a.home_domain.as_str()).collect()
+        selected
+            .iter()
+            .map(|a| a.home_domain.as_str())
+            .chain(needed.iter().map(|c| c.token.home_domain.as_str()))
+            .collect()
     };
     let tomls: BTreeMap<&str, Result<String, String>> = thread::scope(|s| {
         let handles: Vec<_> = domains
@@ -109,6 +136,46 @@ pub fn measure_all(
             })
             .collect()
     });
+
+    // Every needed counter token priced once, in parallel, before any asset uses it.
+    let counter_prices: CounterPrices = match rpc {
+        None => CounterPrices::new(),
+        Some(rpc) => thread::scope(|s| {
+            let handles: Vec<_> = needed
+                .iter()
+                .map(|&c| {
+                    let toml = tomls.get(c.token.home_domain.as_str());
+                    let skip_sep1 = opts.skip_sep1;
+                    let h = s.spawn(move || {
+                        if !skip_sep1 {
+                            if let Some(p) = counter_sep1(c, toml) {
+                                return p;
+                            }
+                        }
+                        read_counter_price(rpc, c, &reg.usdc)
+                    });
+                    (c, h)
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|(c, h)| {
+                    let price = h.join().unwrap_or_else(|_| CounterPrice::Unavailable {
+                        reason: "counter price read panicked".into(),
+                        transient: true,
+                    });
+                    (
+                        c.token.code.clone(),
+                        CounterQuote {
+                            token: c.token.clone(),
+                            price,
+                        },
+                    )
+                })
+                .collect()
+        }),
+    };
+    let counter_prices = &counter_prices;
 
     // Every asset in parallel.
     let outcomes: Vec<(String, Result<AssetReport, String>)> = thread::scope(|s| {
@@ -134,7 +201,7 @@ pub fn measure_all(
                         };
                         sep1::check_toml(a, body).map_err(fail)?;
                     }
-                    measure_asset(h, rpc, a, &reg.usdc, &reg.pools, xlm, cfg)
+                    measure_asset(h, rpc, a, &reg.usdc, &reg.pools, xlm, counter_prices, cfg)
                         .map_err(|e| e.to_string())
                 });
                 (a.code.clone(), handle)
@@ -203,6 +270,14 @@ pub fn measure_all(
     Ok(Run {
         measured_at,
         xlm_usd: xlm.to_string(),
+        counters: needed
+            .iter()
+            .filter_map(|c| {
+                counter_prices
+                    .get(&c.token.code)
+                    .map(|q| CounterReading::new(c, &q.price))
+            })
+            .collect(),
         venues,
         reports,
         skipped,
@@ -210,6 +285,28 @@ pub fn measure_all(
         lenders,
         lenders_skipped,
     })
+}
+
+/// The SEP-1 verdict on a counter token: `None` if its issuer's file lists it, otherwise
+/// why its pools cannot be counted. A file that could not be fetched is a failed read.
+fn counter_sep1(c: &CounterSpec, toml: Option<&Result<String, String>>) -> Option<CounterPrice> {
+    let fail = |reason: String, transient: bool| {
+        Some(CounterPrice::Unavailable {
+            reason: format!(
+                "SEP-1 check failed for {} at {}: {reason}",
+                c.token.code, c.token.home_domain
+            ),
+            transient,
+        })
+    };
+    match toml {
+        Some(Ok(body)) => match sep1::check_toml(&c.token, body) {
+            Ok(()) => None,
+            Err(e) => fail(e, false),
+        },
+        Some(Err(e)) => fail(e.clone(), true),
+        None => fail("stellar.toml not fetched".into(), true),
+    }
 }
 
 /// Reads every pinned lending pool in parallel. A pool that fails is skipped, not fatal.

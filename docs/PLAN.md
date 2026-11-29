@@ -28,12 +28,16 @@ with passing checks. Nothing in this plan writes to mainnet.
   with real depth, never from its own mid
 - [x] 2.7 Aquarius concentrated and stable pools, measured from the pool's own swap quotes
   (USDY's concentrated pool adds ~$8K at 10%)
-- [ ] 2.7b Pools against counters other than USDC and XLM (sUSD, XLD)
+- [x] 2.7b Pools against counters other than USDC and XLM: `[[counter]]` tokens confirmed by
+  SEP-1 and priced from their own pool against USDC (one-unit sale quote, at least $5K of
+  USDC within 2%), failing closed. sUSD pools for CETES, USTRY, TESOURO and USDY add about
+  $31.6K at 10%; XLD's pools are pinned but not counted (its USDC pool holds about $307)
 - [x] 2.8 Parallel ingestion: one stellar.toml fetch per issuer, assets and venues read
   concurrently, bounded RPC concurrency with 429 back-off, pool metadata cached (17s to 4s)
 - [x] 2.9 Liquidation curve (0.5% to 50%) and collateral cap for a liquidation bonus
 - [~] 2.10 New venues: Sushi v3 done (deJAAA, deJTRSY); Curve (on Stellar since 29 Oct
-  2026), Comet and Stellar Broker still to do; a check that flags new pools for pinned assets
+  2026), Comet and Stellar Broker still to do; [x] a check that flags new pools for pinned
+  assets (`orbit pools`, run weekly by `.github/workflows/pools.yml`)
 - [x] 2.11 More issuers: Franklin Templeton (BENJI family) and WisdomTree funds, 29 tokens in
   all; issuer files with a broken unrelated section are read entry by entry
 - [x] 2.12 Soroban-only RWA tokens (Centrifuge deJAAA, deJTRSY, JAAA, JTRSY, deHYB, HYB, JQQQ)

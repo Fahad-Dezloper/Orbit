@@ -231,6 +231,7 @@ mod tests {
         Run {
             measured_at: ts,
             xlm_usd: "0.125".into(),
+            counters: vec![],
             venues: "test".into(),
             reports: vec![AssetReport {
                 code: "USTRY".into(),

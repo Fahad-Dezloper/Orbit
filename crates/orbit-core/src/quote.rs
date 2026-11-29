@@ -37,16 +37,19 @@ pub struct QuotedPool {
 
 impl QuotedPool {
     /// Builds and checks the samples: sizes strictly increasing, output never decreasing,
-    /// and average price never increasing with size. A pool whose quotes violate this is
-    /// not trusted at all.
+    /// and average price never increasing with size (within one unit of rounding). A pool
+    /// whose quotes violate this is not trusted at all.
     pub fn new(samples: Vec<QuoteSample>) -> Result<QuotedPool, CoreError> {
         for w in samples.windows(2) {
             let (a, b) = (w[0], w[1]);
             if b.base_in <= a.base_in || b.counter_out < a.counter_out {
                 return Err(CoreError::UnsortedBook);
             }
-            // a.out / a.in >= b.out / b.in  <=>  a.out * b.in >= b.out * a.in
-            let lhs = a.counter_out.raw().checked_mul(b.base_in.raw());
+            // a.out / a.in >= b.out / b.in  <=>  a.out * b.in >= b.out * a.in, allowing the
+            // smaller quote one unit of rounding: a pool that rounds each swap in its own
+            // favour can quote a tiny sale fractionally worse than a larger one. Every sample
+            // is still the pool's own quote, so the tolerance cannot overstate an exit.
+            let lhs = (a.counter_out.raw() + 1).checked_mul(b.base_in.raw());
             let rhs = b.counter_out.raw().checked_mul(a.base_in.raw());
             match (lhs, rhs) {
                 (Some(l), Some(r)) if l >= r => {}
@@ -150,6 +153,23 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(q.mid().unwrap(), fx("1.144"));
+    }
+
+    #[test]
+    fn tolerates_one_unit_of_rounding_on_a_tiny_quote() {
+        // 0.0000100 in pays 0.0000099 (rounded in the pool's favour); 0.0010000 in pays
+        // 0.0009999. The tiny sale's average is fractionally worse: rounding, not a lie.
+        let q = QuotedPool::new(vec![
+            QuoteSample {
+                base_in: fx("0.00001"),
+                counter_out: fx("0.0000099"),
+            },
+            QuoteSample {
+                base_in: fx("0.001"),
+                counter_out: fx("0.0009999"),
+            },
+        ]);
+        assert!(q.is_ok());
     }
 
     #[test]

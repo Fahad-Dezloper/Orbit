@@ -306,8 +306,8 @@ home_domain = "centre.io"
 # and the Soroswap factory's get_pair; a pool left out here only understates depth.
 # Pools with kind = "quoted" (Aquarius concentrated or stable) are measured from the
 # pool's own estimate_swap quotes; their type must be concentrated or stable.
-# Not yet measured: pools against counters other than USDC and XLM (sUSD, XLD, AQUA, KPOP),
-# which includes the only stable pool for these assets (USTRY/XLD).
+# A pool may also pair against a counter token declared in a [[counter]] table (sUSD, XLD;
+# see the end of this file). Not yet measured: pools against AQUA and KPOP.
 
 [[pool]]
 asset = "USTRY"
@@ -609,3 +609,106 @@ asset = "SolvBTC"
 counter = "XLM"
 protocol = "aquarius"
 contract = "CCD3P3RNXORFN64OH46ES6EADO7NUDWXUXWCBU42NN7V4SUPXPFJWED2"
+
+# Counter tokens other than USDC and XLM. Each is confirmed in its issuer's own stellar.toml
+# (SEP-1) like a measured asset, and priced in USD from its pinned pool against USDC: the
+# pool's own quote of a one-unit sale, used only if at least $5,000 of USDC can be sold into
+# that pool within 2% of that price. Otherwise the token's pools are not counted. The price
+# is never assumed, not even for sUSD's $1 peg.
+
+# synt.tech synthetic USD. Listed in synt.tech's stellar.toml (checked 30 Nov 2026), which
+# says it is not redeemable and only tracks the USD price, so its price is read, never taken
+# as $1. Priced from the Aquarius concentrated sUSD/USDC pool (about 25K USDC and 103K sUSD,
+# Nov 2026; one sUSD sold for about 0.990 USDC). The stable sUSD/USDC pool
+# CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5 holds only about 2K USDC.
+[[counter]]
+code = "sUSD"
+issuer = "GCHW7CWI7GMIYQYFXMFJNJX5645XGWIINIAEQK3SABQO6CAYL5T7JYIH"
+home_domain = "synt.tech"
+name = "synt.tech synthetic USD"
+price_pool = { protocol = "aquarius", kind = "quoted", contract = "CBV6LZABOAJRXHLIEKILTWBPC2AXLYVR4CGGPKZQ3PWJ5QFTPIWSWGWQ" }
+
+# XLM Domains token. Listed in xlm.domains' stellar.toml (checked 30 Nov 2026). Its only
+# USDC pool (Aquarius constant-product, about 307 USDC and 272 XLD, Nov 2026) is far below
+# the depth minimum, so XLD has no price and its pools are pinned but not counted until that
+# pool deepens.
+[[counter]]
+code = "XLD"
+issuer = "GBE6IZPK5MPLVPMD3NZ2YW5BY4GBB5IDYDXTIERGA3A5S2XANCUCTXLD"
+home_domain = "xlm.domains"
+name = "XLM Domains"
+price_pool = { protocol = "aquarius", contract = "CC6WOGTWGZERQVJRT45XST76QYGD3YICUWDNYW3K3AD5ONARQQW2N7XP" }
+
+# Pools against sUSD and XLD (Aquarius pool list, and the Soroswap pair for USTRY/XLD;
+# tokens checked against locally derived SAC ids, 30 Nov 2026).
+
+[[pool]]
+asset = "CETES"
+counter = "sUSD"
+protocol = "aquarius"
+kind = "quoted"
+contract = "CCC466Y3A5332PRE7NQOKOLJXDHF5CNS2M5MT7I7YIPNKLUO4YETIE3B"
+
+[[pool]]
+asset = "USTRY"
+counter = "sUSD"
+protocol = "aquarius"
+kind = "quoted"
+contract = "CDM3E67MHCLMFXRDJWOIZRRYPKENH7CMARTOQBEZQQZVLQV52RVPMINA"
+
+[[pool]]
+asset = "TESOURO"
+counter = "sUSD"
+protocol = "aquarius"
+kind = "quoted"
+contract = "CAT65JSA4B3AK7SIUWB5ZONZALAS2HGMFG7EF5GP7BIOKJP6Y4O6J5BF"
+
+[[pool]]
+asset = "USDY"
+counter = "sUSD"
+protocol = "aquarius"
+kind = "quoted"
+contract = "CAWR3CM74VNXM5MRIPILDSTW5S4ZNB47DYBEVE6565UC573L7OFZF7FH"
+
+# The only stable pool for USTRY (against XLD).
+[[pool]]
+asset = "USTRY"
+counter = "XLD"
+protocol = "aquarius"
+kind = "quoted"
+contract = "CB2I6JGVCWBGXQ4WAJOQQEAKEXXPURL4E2BPEW4NKVTUYYK7VPTDDTMN"
+
+[[pool]]
+asset = "USTRY"
+counter = "XLD"
+protocol = "soroswap"
+contract = "CA4NICD2AN45XPB3QVJ6MSULV764UZNKNJBLLTQWBJXEATJBVPE24ARR"
+
+# Found by `orbit pools` (30 Nov 2026): measurable pools that were not pinned yet.
+
+[[pool]]
+asset = "PYUSD"
+counter = "USDC"
+protocol = "sushi"
+kind = "quoted"
+contract = "CC22BLZAFTS7M6Z25HOMKDLV65PBP5CIHFER2OTZB5IRNL3YBWDXKDFF"
+
+[[pool]]
+asset = "USDY"
+counter = "USDC"
+protocol = "sushi"
+kind = "quoted"
+contract = "CA75VVHLWSM7W6ULNQI7ZJYDFOMQCCPKIDDDHBAL5KOKHWWKWQ5S7MHO"
+
+[[pool]]
+asset = "AQUA"
+counter = "XLM"
+protocol = "aquarius"
+contract = "CDE57N6XTUPBKYYDGQMXX7E7SLNOLFY3JEQB4MULSMR2AKTSAENGX2HC"
+
+[[pool]]
+asset = "AQUA"
+counter = "XLM"
+protocol = "aquarius"
+kind = "quoted"
+contract = "CAVB532FDYEWBXNSCSKACTZI3BV3QBNFLH2UQRR5HIKFKLFVQW5YGZVY"

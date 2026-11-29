@@ -10,6 +10,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod counters;
+pub mod discover;
 pub mod error;
 pub mod horizon;
 pub mod lenders;

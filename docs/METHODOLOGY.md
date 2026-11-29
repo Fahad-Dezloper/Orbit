@@ -34,6 +34,33 @@ type must match how they are pinned, and what they report (reserves, quoted outp
 exceed what the token contracts themselves say the pool holds. A pool that fails verification, or cannot be read, is
 left out and noted. Leaving a venue out can only understate depth.
 
+### 3.1 Counter tokens other than USDC and XLM
+
+Some pools pair an asset against a third token, for example Etherfuse bonds against
+synt.tech's sUSD. Each such token is declared in a `[[counter]]` table in `assets.toml` with
+its code, issuer and home domain, and one pinned pool of it against USDC that prices it.
+
+- **Identity.** The token is used only if its issuer's own `stellar.toml` lists that exact
+  code and issuer, the same SEP-1 rule as for measured assets. Pools against it must hold its
+  locally derived SAC id, like every other pool.
+- **Price.** USD per unit is the pricing pool's own quote for selling one unit of the token
+  for USDC (fee included, rounded down). The pricing pool is read and verified like any other
+  pool. No price is ever assumed, not even for a token that claims a $1 peg: sUSD is not
+  redeemable and in Nov 2026 sold for about $0.990.
+- **Minimum depth.** The price is used only if at least $5,000 of USDC can be raised selling
+  the token into the pricing pool within 2% of that price. A thinner pool is too cheap to move.
+- **Fail closed.** Without a price (pool unreadable, too thin, or the issuer's file does not
+  list the token), the token's pools are not counted and a note says why. A failed read also
+  marks the report incomplete; a market that is simply too thin does not, because it is a
+  fact about the market, not a gap in the data.
+
+Decimals are handled as for assets: a contract-only counter token with more than 7 decimals
+is scaled down to 7, rounding down.
+
+As of 30 Nov 2026 sUSD is priced from the Aquarius concentrated sUSD/USDC pool. XLD
+(XLM Domains) is confirmed by SEP-1, but its only USDC pool holds about $307, so its pools
+(USTRY/XLD on Aquarius and Soroswap) are pinned and verified but not counted.
+
 All reads are simulations or GETs. Nothing is signed.
 
 ## 4. The reference price
@@ -52,7 +79,8 @@ the widest band, measured from its own price; an absolute floor alone is too che
 Venues whose own price is more than 2% from the reference are reported in the notes.
 
 USD conversion: USDC = $1; XLM at the mid of the XLM/USDC SDEX book. A one-sided XLM/USDC
-book fails the whole run.
+book fails the whole run. Other counter tokens at the price read from their pricing pool
+(§3.1).
 
 ## 5. Exit on each venue
 
@@ -175,8 +203,12 @@ first).
 
 ## 11. Known limits
 
-- Venues not pinned (new pools, pools against counters other than USDC and XLM, and as of
-  Nov 2026 Curve, Comet and Stellar Broker) are not counted. This understates depth.
+- Venues not pinned (new pools, pools against undeclared counter tokens such as AQUA and
+  KPOP, and as of Nov 2026 Curve, Comet and Stellar Broker) are not counted. This
+  understates depth.
+- A venue paid in a counter token other than USDC or XLM is valued at that token's
+  one-unit sale price. The cost of then selling a large amount of the token for USDC is not
+  deducted; the 2% depth minimum on the pricing pool bounds how thin that market can be.
 - Quoted pools are sampled, not solved: exit between samples is not credited.
 - Depth on other chains, and redemption with the issuer, are not exit on Stellar and are not
   counted.

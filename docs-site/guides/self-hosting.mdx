@@ -145,8 +145,22 @@ cargo run -p orbit-cli -- measure --json          # machine-readable
 2. Add an `[[asset]]` entry to `assets.toml`.
 3. Pin its pools as `[[pool]]` entries (`protocol` = `aquarius`, `soroswap` or `sushi`; add
    `kind = "quoted"` for concentrated, stable and Sushi pools).
-4. Run `orbit measure --asset CODE` and check nothing is "left out".
-5. Rebuild the images (`docker compose build`): the token list is baked into them.
+4. Run `orbit pools` to find every on-chain pool that holds the token (Aquarius, Soroswap,
+   Sushi v3 and Curve) and is not pinned yet. It prints each pool's holdings and an estimated
+   value, says whether Orbit can measure it today, and prints the `[[pool]]` entry for the ones
+   it can. Pools worth less than `--min-usd` (default $1,000) are only counted, as are empty
+   ones. It only simulates calls and never signs or submits anything.
+5. Run `orbit measure --asset CODE` and check nothing is "left out".
+6. Rebuild the images (`docker compose build`): the token list is baked into them.
+
+`orbit pools --json` prints the same result as JSON. `orbit pools --fail-on-new` exits with
+status 2 when an unpinned pool Orbit could measure is found, so a scheduled job can flag new
+pools: `.github/workflows/pools.yml` runs it weekly with read-only permissions and no secrets.
+Pools against counters other than USDC and XLM, pools with three or more tokens, and Curve
+pools are listed but do not fail the check, since Orbit cannot measure them yet. Values are
+estimates (USDC at $1, XLM at the SDEX price, other tokens at the price their deepest
+constant-product pool implies) meant for deciding what to pin, not measurements. Symbols
+marked `?` are self-reported by tokens that are not in the registry.
 
 ## Static hosting with GitHub Actions
 

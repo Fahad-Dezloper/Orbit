@@ -14,11 +14,12 @@ use orbit_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::counters::{CounterPrice, CounterPrices};
 use crate::error::IngestError;
 use crate::horizon::{Horizon, Side};
 use crate::pools::{read_pool_state, Counter, PoolSpec, PoolState};
 use crate::registry::Asset;
-use crate::soroban::SorobanRpc;
+use crate::soroban::{SorobanRpc, Token};
 
 /// A venue whose mid sits further than this from the reference is called out in the notes.
 pub const DEVIATION_NOTE_BPS: i64 = 200;
@@ -147,7 +148,64 @@ impl Leg {
     }
 }
 
+/// How a pinned pool's counter resolves for this run: the token to verify it against and
+/// its USD price, or why the pool is not read at all.
+pub enum CounterPlan<'a> {
+    Read {
+        token: Token<'a>,
+        usd: Fx,
+    },
+    /// Not counted. `transient` marks the report incomplete.
+    Skip {
+        reason: String,
+        transient: bool,
+    },
+}
+
+/// Resolves a pool's counter. A declared counter token without a price is never valued at
+/// a guess: its pools are skipped.
+pub fn plan_counter<'a>(
+    counter: &Counter,
+    usdc: &'a Asset,
+    xlm_usd: Fx,
+    counters: &'a CounterPrices,
+) -> CounterPlan<'a> {
+    match counter {
+        Counter::Usdc => CounterPlan::Read {
+            token: Token::Credit(usdc),
+            usd: Fx::ONE,
+        },
+        Counter::Xlm => CounterPlan::Read {
+            token: Token::Native,
+            usd: xlm_usd,
+        },
+        Counter::Token(code) => match counters.get(code) {
+            Some(q) => match &q.price {
+                CounterPrice::Usd(p) if !p.is_zero() => CounterPlan::Read {
+                    token: Token::Credit(&q.token),
+                    usd: *p,
+                },
+                CounterPrice::Usd(_) => CounterPlan::Skip {
+                    reason: format!("{code} priced at zero"),
+                    transient: false,
+                },
+                CounterPrice::Unavailable { reason, transient } => CounterPlan::Skip {
+                    reason: format!("no USD price for {code}: {reason}"),
+                    transient: *transient,
+                },
+            },
+            None => CounterPlan::Skip {
+                reason: format!("no USD price for {code}: not priced in this run"),
+                transient: true,
+            },
+        },
+    }
+}
+
 /// Measures one asset across its SDEX books and, when `rpc` is given, its pinned pools.
+/// Pools against a declared counter token are valued at that token's price in `counters`;
+/// without one they are not counted.
+#[allow(clippy::too_many_arguments)]
 pub fn measure_asset(
     h: &Horizon,
     rpc: Option<&SorobanRpc>,
@@ -155,14 +213,26 @@ pub fn measure_asset(
     usdc: &Asset,
     pools: &[PoolSpec],
     xlm_usd: Fx,
+    counters: &CounterPrices,
     cfg: &MeasureConfig,
 ) -> Result<AssetReport, IngestError> {
     let mut notes = Vec::new();
     let mut complete = true;
-    let mine: Vec<&PoolSpec> = match rpc {
-        Some(_) => pools.iter().filter(|p| p.asset == asset.code).collect(),
-        None => Vec::new(),
-    };
+    let mut mine: Vec<(&PoolSpec, Token<'_>, Fx)> = Vec::new();
+    if rpc.is_some() {
+        for spec in pools.iter().filter(|p| p.asset == asset.code) {
+            match plan_counter(&spec.counter, usdc, xlm_usd, counters) {
+                CounterPlan::Read { token, usd } => mine.push((spec, token, usd)),
+                CounterPlan::Skip { reason, transient } => {
+                    let short = spec.contract.get(..8).unwrap_or(&spec.contract);
+                    notes.push(format!("{} {short}: not counted ({reason})", spec.label()));
+                    if transient {
+                        complete = false;
+                    }
+                }
+            }
+        }
+    }
     // Both books and every pool are fetched at the same time.
     let (usdc_book, xlm_book, pool_reads) = std::thread::scope(|s| {
         // A contract-only token has no SDEX order book.
@@ -179,9 +249,9 @@ pub fn measure_asset(
         });
         let pool_handles: Vec<_> = mine
             .iter()
-            .map(|&spec| {
+            .map(|&(spec, token, _)| {
                 s.spawn(move || match rpc {
-                    Some(rpc) => read_pool_state(rpc, spec, asset, usdc),
+                    Some(rpc) => read_pool_state(rpc, spec, asset, token),
                     None => Err(IngestError::Registry("no RPC".into())),
                 })
             })
@@ -246,7 +316,7 @@ pub fn measure_asset(
         });
     }
     {
-        for (spec, read) in mine.iter().zip(pool_reads) {
+        for (&(spec, _, usd_per_counter), read) in mine.iter().zip(pool_reads) {
             let short = spec.contract.get(..8).unwrap_or(&spec.contract);
             let label = format!("{} {short}", spec.label());
             if read.is_err() {
@@ -260,10 +330,7 @@ pub fn measure_asset(
                         counter: spec.counter.code().into(),
                     },
                     label,
-                    usd_per_counter: match spec.counter {
-                        Counter::Usdc => Fx::ONE,
-                        Counter::Xlm => xlm_usd,
-                    },
+                    usd_per_counter,
                     source: match pool {
                         PoolState::ConstantProduct(p) => Source::Pool(p),
                         PoolState::Quoted(q) => Source::Quoted(q),
@@ -392,4 +459,120 @@ pub fn measure_asset(
         curve,
         complete,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::counters::CounterQuote;
+
+    fn usdc() -> Asset {
+        Asset {
+            code: "USDC".into(),
+            issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN".into(),
+            home_domain: "centre.io".into(),
+            name: String::new(),
+            contract: None,
+        }
+    }
+
+    fn susd() -> Asset {
+        Asset {
+            code: "sUSD".into(),
+            issuer: "GCHW7CWI7GMIYQYFXMFJNJX5645XGWIINIAEQK3SABQO6CAYL5T7JYIH".into(),
+            home_domain: "synt.tech".into(),
+            name: String::new(),
+            contract: None,
+        }
+    }
+
+    fn prices(price: CounterPrice) -> CounterPrices {
+        let mut m = CounterPrices::new();
+        m.insert(
+            "sUSD".into(),
+            CounterQuote {
+                token: susd(),
+                price,
+            },
+        );
+        m
+    }
+
+    fn fx(s: &str) -> Fx {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn usdc_and_xlm_pools_keep_their_prices() {
+        let (u, none) = (usdc(), CounterPrices::new());
+        match plan_counter(&Counter::Usdc, &u, fx("0.12"), &none) {
+            CounterPlan::Read { usd, .. } => assert_eq!(usd, Fx::ONE),
+            CounterPlan::Skip { .. } => panic!("USDC skipped"),
+        }
+        match plan_counter(&Counter::Xlm, &u, fx("0.12"), &none) {
+            CounterPlan::Read { usd, token } => {
+                assert_eq!(usd, fx("0.12"));
+                assert!(matches!(token, Token::Native));
+            }
+            CounterPlan::Skip { .. } => panic!("XLM skipped"),
+        }
+    }
+
+    #[test]
+    fn a_priced_counter_is_read_at_its_own_price_and_token() {
+        let (u, p) = (usdc(), prices(CounterPrice::Usd(fx("0.9901457"))));
+        match plan_counter(&Counter::Token("sUSD".into()), &u, fx("0.12"), &p) {
+            CounterPlan::Read { usd, token } => {
+                assert_eq!(usd, fx("0.9901457"));
+                assert!(matches!(token, Token::Credit(a) if a.issuer == susd().issuer));
+            }
+            CounterPlan::Skip { reason, .. } => panic!("skipped: {reason}"),
+        }
+    }
+
+    #[test]
+    fn a_counter_without_a_price_is_never_valued_at_a_guess() {
+        let u = usdc();
+        let sus = Counter::Token("sUSD".into());
+        // The price pool could not be read: pools skipped, report incomplete.
+        let unread = prices(CounterPrice::Unavailable {
+            reason: "rpc timed out".into(),
+            transient: true,
+        });
+        assert!(matches!(
+            plan_counter(&sus, &u, fx("0.12"), &unread),
+            CounterPlan::Skip {
+                transient: true,
+                ..
+            }
+        ));
+        // The price pool is too thin: pools skipped, report still complete.
+        let thin = prices(CounterPrice::Unavailable {
+            reason: "pays only 7 USDC".into(),
+            transient: false,
+        });
+        match plan_counter(&sus, &u, fx("0.12"), &thin) {
+            CounterPlan::Skip { reason, transient } => {
+                assert!(!transient);
+                assert!(
+                    reason.contains("sUSD") && reason.contains("7 USDC"),
+                    "{reason}"
+                );
+            }
+            CounterPlan::Read { .. } => panic!("thin counter was valued"),
+        }
+        // A zero price or no entry at all: skipped as well.
+        let zero = prices(CounterPrice::Usd(Fx::ZERO));
+        assert!(matches!(
+            plan_counter(&sus, &u, fx("0.12"), &zero),
+            CounterPlan::Skip { .. }
+        ));
+        assert!(matches!(
+            plan_counter(&sus, &u, fx("0.12"), &CounterPrices::new()),
+            CounterPlan::Skip {
+                transient: true,
+                ..
+            }
+        ));
+    }
 }

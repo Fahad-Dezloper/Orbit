@@ -16,12 +16,27 @@ description: "Every place on Stellar where a token can be sold, and how Orbit re
 Orbit does not discover pools automatically. Each pool is listed in `assets.toml` and checked on
 every read:
 
-- its tokens must be exactly the measured token and the counter (USDC or XLM);
+- its tokens must be exactly the measured token and the counter (USDC, XLM, or a declared
+  counter token);
 - its type must match how it is listed;
 - what it reports must not exceed what the token contracts say it holds.
 
 A pool that fails any check is left out and noted. Leaving a market out can only make a figure
 lower, never higher.
+
+## Other counter tokens
+
+Some pools pay out in a token other than USDC or XLM, such as synt.tech's sUSD. Such a token is
+declared in `assets.toml` with its issuer and one pool of it against USDC, and:
+
+- it counts only if its issuer's own `stellar.toml` lists it;
+- its USD price is that pool's own quote for selling one unit, never an assumed $1;
+- the price is used only if the pool can absorb at least $5,000 of sales within 2%.
+
+Otherwise its pools are not counted, and the figure says why. In Nov 2026 sUSD sold for about
+$0.990 and its pools added about $31.6K at 10% across CETES, USTRY, TESOURO and USDY. XLD (XLM
+Domains) is listed by its issuer, but its only USDC pool holds about $307, so its pools are not
+counted yet.
 
 ## Why pools matter
 
@@ -34,4 +49,4 @@ For several tokens nearly all of the market is outside the order book:
 
 ## Not read yet
 
-Curve (on Stellar since 29 Oct 2026), Comet and Stellar Broker.
+Curve (on Stellar since 29 Oct 2026), Comet and Stellar Broker; pools against AQUA and KPOP.
