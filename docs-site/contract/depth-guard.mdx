@@ -1,0 +1,142 @@
+---
+title: "Depth guard"
+description: "A SEP-40 price oracle wrapper that returns no price when Orbit sees no exit."
+---
+
+The depth guard is a Soroban contract that speaks SEP-40, the price oracle interface Blend v2
+pools read. A new Blend v2 pool can be created with the guard as its oracle, with no change to
+Blend. The guard forwards every read to an underlying price oracle (Reflector, RedStone, or
+any SEP-40 feed), except that it only returns a price for an asset while Orbit's depth oracle
+holds a fresh figure for that asset of at least a configured minimum.
+
+**No depth, no price.**
+
+<Warning>
+  Built and tested locally only. The guard is not deployed to testnet or mainnet, and has not
+  been externally reviewed. Source: `contracts/depth-guard`.
+</Warning>
+
+## Why a wrapper
+
+A Blend v2 pool's oracle is fixed when the pool is created, and reserve changes go through a
+7-day timelock. A depth figure that moves daily cannot reach a pool through its reserve
+settings. It can reach a new pool through the one input Blend reads on every action: the
+price.
+
+## What it returns
+
+| Function | Behaviour |
+| --- | --- |
+| `base()`, `assets()`, `decimals()`, `resolution()` | Forwarded unchanged |
+| `lastprice(asset)` | The underlying price if the asset passes the depth check, else none |
+| `price(asset, timestamp)` | Same check (on today's depth), then forwarded |
+| `prices(asset, records)` | Same check, then forwarded |
+| `status(asset)` | Why a price is or is not being returned |
+
+An asset passes when all of these hold, read at the configured band:
+
+1. The asset has a configuration (an unlisted asset gets no price).
+2. The depth oracle has a figure for it.
+3. The figure is no older than `max_age_secs`.
+4. It was taken over at least `min_samples` snapshots.
+5. `exit_usd` is at least the asset's `min_exit_usd`.
+
+`status` returns one of `Pass`, `Healthy`, `NotConfigured`, `NoDepth`, `Stale`,
+`TooFewSamples` or `BelowMinimum`, so keepers and dashboards can see why a price is missing.
+
+## What a missing price does to a Blend v2 pool
+
+Blend's `load_price` unwraps `lastprice` and also rejects prices over a day old. When the guard
+returns none for an asset, every action that values a position holding that asset fails:
+
+| Action | With no price for the collateral asset |
+| --- | --- |
+| Supply collateral, repay | Works (no valuation needed) |
+| New borrow by a user holding the asset | Blocked |
+| Withdraw collateral by a user holding the asset | Blocked |
+| **Liquidation of a user holding the asset** | **Blocked** |
+| Users who do not hold the asset | Unaffected |
+
+The first rows are the point: no new exposure against collateral that cannot be sold. The
+liquidation row is the cost. If depth falls after positions are open, the positions that most
+need liquidating cannot be liquidated while the price is missing, and a falling collateral
+price becomes bad debt.
+
+## The tradeoff, and the design chosen
+
+There is no way for a SEP-40 oracle to return a price to a liquidator and refuse it to a
+borrower: both arrive through the same `lastprice` call. A clamped or haircut price is worse,
+because it triggers liquidations of healthy borrowers. So the guard keeps the choice simple
+and explicit, per asset:
+
+| Mode | Behaviour | Use for |
+| --- | --- | --- |
+| `Guard` | Fail closed on missing, stale, thin or under-sampled depth | Collateral the pool should only accept while it can be sold |
+| `Pass` | Forward the price whatever the depth | Debt assets such as USDC, and as the lever to unfreeze liquidations |
+
+The guard's admin is not behind Blend's timelock, so switching an asset from `Guard` to `Pass`
+restores prices, and liquidations, in one transaction. A sensible operating rule for a pool:
+
+- Start new collateral in `Guard`. While depth is missing (the YieldBlox case: a book with
+  almost no bids) nobody can borrow against it at all.
+- Watch `status`. If an asset with open positions goes `BelowMinimum` or `Stale`, decide
+  quickly: stay in `Guard` while borrowers repay, or switch to `Pass` so liquidators can work.
+- Set `min_exit_usd` from the pool's own exposure. To keep the pool's supplied collateral in
+  an asset below X% of what can be sold within the band, set
+  `min_exit_usd = collateral_usd / X`, and raise it as the pool grows.
+
+This is a circuit breaker for new exposure, not a substitute for a supply cap. The guard
+cannot see how much collateral a pool holds; the minimum is set by the admin.
+
+## Configuration
+
+```rust
+pub struct Params {
+    pub band_bps: u32,      // band the depth is read at, 1..=9999 (1000 = 10%)
+    pub max_age_secs: u64,  // oldest depth accepted, 1..=86400
+    pub min_samples: u32,   // fewest snapshots behind the figure
+}
+
+pub enum Mode { Guard, Pass }
+
+pub struct AssetGuard {
+    pub mode: Mode,
+    pub depth_asset: Asset,   // key in the depth oracle (Orbit's testnet oracle uses mainnet SACs)
+    pub min_exit_usd: i128,   // USD x 10^7
+}
+```
+
+| Admin function | Effect |
+| --- | --- |
+| `set_underlying(oracle)` | Changes the price oracle |
+| `set_depth_oracle(oracle)` | Changes the depth oracle |
+| `set_params(params)` | Changes band, maximum age and minimum samples |
+| `set_asset(asset, guard)`, `remove_asset(asset)` | Adds, replaces or removes an asset (at most 32) |
+| `set_admin(new_admin)` | Needs both the current and the new admin's signatures |
+
+Rejected: a band of 0 or 10000 and above, a maximum age of 0 or over a day, a negative or
+absurd minimum, and an oracle address equal to the guard itself or to the other oracle.
+
+## Trust
+
+The guard adds one party to a pool's trust: whoever holds its admin key chooses the price
+oracle, so they can set any price. Use a multisig, and treat the guard admin as the pool's
+price authority. The guard holds no funds and never changes a price; it only withholds one.
+
+## Storage lifetime
+
+Every price read renews the guard's storage (to about 30 days whenever less than 7 remain), so a
+pool that reads prices keeps it alive. A guard nobody reads still needs its lifetime extended
+before it expires, like any Soroban contract.
+
+## Try it locally
+
+```bash
+stellar container start local -p 8010:8000
+(cd contracts/depth-oracle && stellar contract build)
+(cd contracts/mock-price-feed && stellar contract build)
+(cd contracts/depth-guard && stellar contract build)
+ORBIT_NET=orbit-guard-local ORBIT_RPC_URL=http://localhost:8010/rpc ./scripts/depth-guard-demo.sh
+```
+
+The script refuses to run against anything but a local standalone network.

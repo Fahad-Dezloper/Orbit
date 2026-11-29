@@ -89,8 +89,9 @@ with passing checks. Nothing in this plan writes to mainnet.
   makers)
 - [x] 5.8 Randomized sample times; relative reference threshold; RPC rotation across three
   providers; incomplete runs excluded from the window
-- [ ] 5.9 Depth-aware SEP-40 wrapper oracle for new Blend v2 pools; depth-aware caps proposal
-  for the Blend v3 draft
+- [x] 5.9a Depth-aware SEP-40 wrapper oracle for new Blend v2 pools (`contracts/depth-guard`):
+  built and tested locally (`scripts/depth-guard-demo.sh`); not deployed to any public network
+- [ ] 5.9b Depth-aware caps proposal for the Blend v3 draft
 - [ ] 5.10 Own ledger ingestion for order books (Horizon end-of-life; RPC has no offers API)
 
 ## Phase 6: Beyond Stellar venues (after first integrations)

@@ -120,7 +120,8 @@
             "group": "On-chain oracle",
             "pages": [
               "contract/overview",
-              "contract/reading"
+              "contract/reading",
+              "contract/depth-guard"
             ]
           }
         ]
