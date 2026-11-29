@@ -1,8 +1,7 @@
 # Orbit: the idea
 
-> Read this first if you are new to the project (human or agent). It explains what we are
-> building, why, and what we already proved. The research behind it lives in
-> `~/Desktop/StellarGrant/` (files 23 to 27).
+> Read this first if you are new to the project (human or agent). It explains what Orbit is,
+> why it exists, and what has been proved so far.
 
 ## One sentence
 
@@ -22,7 +21,7 @@ between them is where money is lost.
   Blend's contracts had no bug. The missing input was **depth**.
 - After the exploit, auditors prescribed three fixes: minimum liquidity thresholds, circuit
   breakers, and market depth validation. Thresholds exist in-house at some protocols. A
-  circuit breaker (Oracle Shield, SCF #43) is funded and reads SDEX depth near the mid as a
+  circuit breaker (Sun Zu Lab's Oracle Shield) reads SDEX depth near the mid as a
   score input; Damper (open source, not deployed) measures the cost to clear the SDEX book.
   **Neither counts the Soroban AMM pools, and neither produces a sellable-dollar cap.** That
   is the gap Orbit fills.
@@ -66,7 +65,7 @@ there is no deJAAA pool or order book anywhere on Stellar. That is a cannot-liqu
   model asks for (Tamper.1, "minimum liquidity rules").
 - **Issuers** (Etherfuse, Ondo, Centrifuge): proof their token is liquid enough to be
   collateral.
-- **Risk teams, auditors, SCF reviewers**: the first historical record of Stellar RWA depth.
+- **Risk teams, auditors and researchers**: the first historical record of Stellar RWA depth.
 
 ## The standing constraint
 

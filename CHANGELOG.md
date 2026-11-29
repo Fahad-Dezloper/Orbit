@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.2.0 (30 November 2026)
+
+### Coverage
+- Pools against counter tokens other than USDC and XLM: sUSD pools for CETES, USTRY, TESOURO
+  and USDY, priced from sUSD's own USDC market (never assumed to be $1). XLD pools are pinned and
+  count once XLD's USDC market is deep enough to price it.
+- `orbit pools`: scans Aquarius, Soroswap, Sushi and Curve for every pool holding a measured
+  token and lists the ones not read yet, with a weekly check in CI. Its first run found Sushi
+  PYUSD/USDC and USDY/USDC pools (about $650K each) and two AQUA/XLM pools, now pinned: USDY's
+  sellable depth at 10% rose from $109K to $333K.
+- AQUA's Aquarius pools are no longer rejected over one unit of rounding in a tiny quote.
+
+### Accuracy
+- Depth paid in XLM now counts only at the USDC the XLM fetches, with the price-drop band
+  applied to both sales together. Found by validating against live router quotes: SolvBTC's
+  10% figure was overstated (now $155K, was $281K).
+- `scripts/validate-depth.py`: cross-checks Orbit's figures against Stellar Broker and Horizon
+  quotes; first results in `docs/measurements/2026-11-30-validation.md`.
+
+### On-chain
+- `contracts/depth-guard`: a depth-aware SEP-40 price-oracle wrapper a Blend v2 pool can use
+  without code changes. Returns no price for guarded collateral when Orbit's depth is stale or
+  too thin; per-asset Guard or Pass mode. Tested on a local network, not deployed.
+
 ## v0.1.0 (30 November 2026)
 
 First public release: live market depth for Stellar RWAs, and a safe collateral limit built on

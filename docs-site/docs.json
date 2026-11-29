@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "Orbit",
-  "description": "Live market depth for Stellar RWAs, so lenders know what's safe to accept as collateral.",
+  "description": "Open-source market-depth protocol for Stellar RWAs: what could really be sold, and what is safe to accept as collateral.",
   "colors": {
     "primary": "#0F9D58",
     "light": "#7FFAB7",

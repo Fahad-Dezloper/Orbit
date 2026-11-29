@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        contract: [depth-oracle, demo-lender]
+        contract: [depth-oracle, demo-lender, depth-guard, mock-price-feed]
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
