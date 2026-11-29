@@ -19,7 +19,7 @@ use crate::counters::{
 use crate::error::IngestError;
 use crate::horizon::Horizon;
 use crate::lenders::{read_lender, LenderReserve};
-use crate::measure::{measure_asset, xlm_usd, AssetReport, MeasureConfig};
+use crate::measure::{measure_asset, xlm_exit, AssetReport, MeasureConfig};
 use crate::registry::{Asset, Registry};
 use crate::sep1;
 use crate::soroban::SorobanRpc;
@@ -79,7 +79,8 @@ pub struct RunOptions {
 }
 
 /// Measures every registered asset. Per-asset failures are recorded in `skipped`; only a
-/// failure to price XLM (needed by every asset) fails the whole run.
+/// failure to read the XLM/USDC book (it prices XLM and converts every asset's XLM proceeds
+/// to USDC) fails the whole run.
 pub fn measure_all(
     h: &Horizon,
     rpc: Option<&SorobanRpc>,
@@ -88,7 +89,8 @@ pub fn measure_all(
     opts: &RunOptions,
 ) -> Result<Run, IngestError> {
     let started = Instant::now();
-    let xlm = xlm_usd(h, &reg.usdc)?;
+    let xlm_book = xlm_exit(h, &reg.usdc)?;
+    let xlm = &xlm_book;
     let selected: Vec<&Asset> = reg
         .assets
         .iter()
@@ -269,7 +271,7 @@ pub fn measure_all(
     };
     Ok(Run {
         measured_at,
-        xlm_usd: xlm.to_string(),
+        xlm_usd: xlm.mid_usd.to_string(),
         counters: needed
             .iter()
             .filter_map(|c| {

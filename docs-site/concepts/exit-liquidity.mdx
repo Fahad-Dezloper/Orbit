@@ -41,7 +41,17 @@ The published oracle bands are 2%, 10% and 25%. The **liquidation curve** sample
   </Tab>
 </Tabs>
 
-Markets are summed in USD. XLM-paired markets are converted with the live XLM/USDC price.
+Markets are summed in USD. A market that pays in XLM is only worth the USDC its XLM fetches,
+so Orbit counts it that way: the XLM a sale would raise is sold, in the calculation, into the
+live XLM/USDC order book, and only the USDC that comes back is counted.
+
+<Note>
+  The band covers both sales. Selling the token for XLM and then the XLM for USDC must, on
+  average, stay within the band of the fair price. When converting a large amount of XLM costs
+  part of the band, the XLM markets are measured at a tighter band so the total still fits.
+  For SolvBTC, whose depth is almost all XLM, this lowered the 10% figure from about $281K to
+  about $162K on 30 Nov 2026.
+</Note>
 
 ## Verdicts
 

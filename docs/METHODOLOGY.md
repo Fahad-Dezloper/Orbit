@@ -78,9 +78,11 @@ the widest band, measured from its own price; an absolute floor alone is too che
 
 Venues whose own price is more than 2% from the reference are reported in the notes.
 
-USD conversion: USDC = $1; XLM at the mid of the XLM/USDC SDEX book. A one-sided XLM/USDC
-book fails the whole run. Other counter tokens at the price read from their pricing pool
-(§3.1).
+USD conversion: USDC = $1. For **prices** (each venue's own price, the reference, and the
+reference in XLM), XLM is taken at the mid of the XLM/USDC SDEX book. XLM **proceeds** are
+not valued at that mid: they are valued at what selling them for USDC fetches (§6.1). A
+one-sided XLM/USDC book fails the whole run. Other counter tokens at the price read from
+their pricing pool (§3.1).
 
 ## 5. Exit on each venue
 
@@ -113,6 +115,58 @@ is at or above the floor. Nothing is interpolated.
 
 Venue exits are converted to USD and summed. A seller can split a sale across independent
 venues, keeping each part within the band, so the combined average also stays within it.
+
+### 6.1 XLM-paid venues
+
+A sale into an SDEX/XLM book or an XLM-paired pool pays XLM. A liquidator who owes USDC must
+then sell that XLM, and a large amount of XLM walks the XLM/USDC book well below its mid.
+Valuing XLM proceeds at the mid would credit dollars the liquidator cannot raise: in the
+[validation of 30 Nov 2026](measurements/2026-11-30-validation.md), SolvBTC's whole exit at 10% was about 2.27M XLM, which a router
+converted for 9.9% less than the mid valuation.
+
+So the XLM-paid venues of an asset are measured as **one route**: asset sold for XLM, then
+that XLM sold for USDC, with the band applied to the **combined** average price:
+
+`USDC received / asset sold >= reference × (1 − s)`.
+
+1. The XLM/USDC SDEX book (the same read that gives the XLM mid, 200 levels) is turned into
+   the book a seller of XLM fills against. An offer selling `a` USDC at `p` XLM each becomes
+   a bid of `a` USDC at `1/p` USDC per XLM, rounded down.
+2. For a candidate band `b ≤ s`, every XLM-paid venue's exit is taken at `b` from the
+   reference in XLM, their XLM is added up, and that total is sold into the converted book,
+   best bid first, rounding down. XLM the book cannot absorb counts for nothing.
+3. `b` is the largest band, to the basis point, at which the converted USDC still clears
+   the floor `reference × (1 − s)` (rounded up) times the asset sold. It is found by
+   bisection; a band is used only after the check has passed on it.
+4. Each XLM venue is reported at its exit at `b`, valued at the route's USDC per XLM
+   (rounded down), so the venues sum to at most the converted USDC. A note gives `b`, the
+   XLM sold, and the USDC it fetches against the mid valuation.
+
+USDC-paid venues, and venues paid in a declared counter token (§3.1, valued at that token's
+own price), keep the full band; only venues paid in XLM go through the route. Every part of the sale (each USDC venue, and the XLM
+route as a whole) stays within the band on its own, so the combined average does too
+(§6). The conversion is computed separately for each band and each curve point, and each
+asset is assumed to have the XLM/USDC book to itself, as each asset is measured alone.
+
+In effect the band is shared between the two sales, `(1 − asset drop) × (1 − conversion
+drop) ≥ 1 − s`: the bigger the XLM exit, the more of the band the conversion uses and the
+less is left for selling the asset. At 2% this costs little; at 10% and above, for assets
+whose exit is mostly XLM, it is large. Measured on 30 Nov 2026:
+
+| Asset | Band | Before (XLM at mid) | After | XLM venues sized at |
+| --- | --- | --- | --- | --- |
+| SolvBTC | 2% | $53,950 | $43,284 | 1.63% |
+| SolvBTC | 10% | $281,113 | $161,873 | 6.05% |
+| SolvBTC | 25% | $707,043 | $215,693 | 9.28% |
+| AQUA | 10% | $282,596 | $214,974 | 4.48% |
+| CETES | 10% | $401,957 | $401,957 | 10% (almost no XLM depth) |
+
+Across every measured asset the totals fell by 0.6% at 2% ($5.26M to $5.23M), 2.2% at 10%
+($8.59M to $8.40M) and 6.2% at 25% ($9.70M to $9.10M); almost all of it is SolvBTC and AQUA.
+
+Only the SDEX XLM/USDC book is used for the conversion. XLM/USDC AMM pools would convert
+more, so leaving them out understates (§11). If the book cannot be read or is one-sided the
+run fails, as it did before for the XLM price.
 
 Verdict at 10%: dead below $100, critical below $10K, shallow below $100K, healthy above.
 
@@ -203,6 +257,10 @@ first).
 
 ## 11. Known limits
 
+- XLM proceeds are converted on the SDEX XLM/USDC book only (its best 200 offers). Deep
+  XLM/USDC AMM pools are not yet used for the conversion, so XLM-paid depth is understated,
+  most at wide bands. The reference-eligibility depth in §4 still values XLM at the mid; it
+  only decides which venues may set the price, never how much is counted.
 - Venues not pinned (new pools, pools against undeclared counter tokens such as AQUA and
   KPOP, and as of Nov 2026 Curve, Comet and Stellar Broker) are not counted. This
   understates depth.

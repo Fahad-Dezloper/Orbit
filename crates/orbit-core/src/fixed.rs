@@ -72,6 +72,13 @@ impl Fx {
         Ok(Fx(p / SCALE))
     }
 
+    /// Multiplication, rounded up. Used where rounding down would loosen a bound.
+    pub fn mul_up(self, rhs: Fx) -> Result<Fx, CoreError> {
+        let p = self.0.checked_mul(rhs.0).ok_or(CoreError::Overflow)?;
+        let q = p / SCALE;
+        Ok(Fx(if p % SCALE == 0 { q } else { q + 1 }))
+    }
+
     /// Division, rounded down.
     pub fn div_down(self, rhs: Fx) -> Result<Fx, CoreError> {
         if rhs.0 == 0 {

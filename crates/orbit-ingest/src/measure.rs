@@ -8,9 +8,9 @@
 //! 4. Measure every venue's exit from that reference, at every band, and sum them.
 
 use orbit_core::{
-    consensus_reference, curve_bands, deviation_bps, filter_bids, AssetDepth, Band, CpPool,
-    CurvePoint, ExitQuote, Fx, OfferFilter, OrderBook, QuotedPool, Reference, Thresholds, Venue,
-    VenueExit, VenueMid,
+    consensus_reference, curve_bands, deviation_bps, filter_bids, xlm_route_exit, AssetDepth, Band,
+    CpPool, CurvePoint, ExitQuote, Fx, OfferFilter, OrderBook, QuotedPool, Reference, Thresholds,
+    Venue, VenueExit, VenueMid, XlmExit, XlmRoute,
 };
 use serde::{Deserialize, Serialize};
 
@@ -107,12 +107,17 @@ fn complete_by_default() -> bool {
     true
 }
 
-/// USD per XLM from the XLM/USDC SDEX book. Fails closed if the book is one-sided.
-pub fn xlm_usd(h: &Horizon, usdc: &Asset) -> Result<Fx, IngestError> {
+/// The XLM/USDC SDEX book, read once per run: its mid prices XLM venues for the reference,
+/// and its depth converts their XLM proceeds to USDC. Fails closed if the book is one-sided.
+pub fn xlm_exit(h: &Horizon, usdc: &Asset) -> Result<XlmExit, IngestError> {
     // Book of USDC priced in XLM: price = XLM per USDC.
     let book = h.order_book(usdc, &Side::Native)?;
-    let xlm_per_usdc = book.mid()?;
-    Ok(Fx::ONE.div_down(xlm_per_usdc)?)
+    Ok(XlmExit::from_usdc_xlm_book(&book)?)
+}
+
+/// USD per XLM at the mid of the XLM/USDC SDEX book. Fails closed if the book is one-sided.
+pub fn xlm_usd(h: &Horizon, usdc: &Asset) -> Result<Fx, IngestError> {
+    Ok(xlm_exit(h, usdc)?.mid_usd)
 }
 
 enum Source {
@@ -124,7 +129,12 @@ enum Source {
 struct Leg {
     venue: Venue,
     label: String,
+    /// USD per counter unit. For XLM legs this is the mid and prices the venue for the
+    /// reference only; their exits are valued after converting the XLM to USDC.
     usd_per_counter: Fx,
+    /// Proceeds are XLM and must be sold for USDC (SDEX/XLM and XLM-paired pools only;
+    /// declared counter tokens keep their own price).
+    paid_in_xlm: bool,
     source: Source,
 }
 
@@ -202,6 +212,76 @@ pub fn plan_counter<'a>(
     }
 }
 
+/// Every venue's exit at one band, in USD. USDC and declared counter-token legs are valued
+/// at their own price. XLM legs are sized together by [`xlm_route_exit`] so that the asset
+/// sale plus the sale of its XLM proceeds for USDC stays within `band`, and are valued at the
+/// USDC that XLM fetches. Returns the XLM route when the asset has XLM legs.
+fn band_exits(
+    legs: &[Leg],
+    reference_usd: Fx,
+    band: Band,
+    xlm: &XlmExit,
+) -> Result<(Vec<VenueExit>, Option<XlmRoute>), IngestError> {
+    let mut out = Vec::with_capacity(legs.len());
+    for leg in legs.iter().filter(|l| !l.paid_in_xlm) {
+        // Reference in this venue's counter units, rounded up: a higher reference can only
+        // lower measured depth.
+        let reference_counter = reference_usd.div_up(leg.usd_per_counter)?;
+        out.push(VenueExit::new(
+            leg.venue.clone(),
+            band,
+            leg.exit_against(reference_counter, band)?,
+            leg.usd_per_counter,
+        )?);
+    }
+    let xlm_legs: Vec<&Leg> = legs.iter().filter(|l| l.paid_in_xlm).collect();
+    if xlm_legs.is_empty() {
+        return Ok((out, None));
+    }
+    let reference_xlm = reference_usd.div_up(xlm.mid_usd)?;
+    let route = xlm_route_exit::<IngestError, _>(xlm, reference_usd, band, |b| {
+        xlm_legs
+            .iter()
+            .map(|l| l.exit_against(reference_xlm, b))
+            .collect()
+    })?;
+    for (i, leg) in xlm_legs.iter().enumerate() {
+        // No passing band: the venue's XLM is worth nothing within the band.
+        let quote = route.quotes.get(i).copied().unwrap_or_default();
+        out.push(VenueExit::new(
+            leg.venue.clone(),
+            band,
+            quote,
+            route.usd_per_xlm,
+        )?);
+    }
+    Ok((out, Some(route)))
+}
+
+/// A note when converting XLM proceeds to USDC cost part of the band.
+fn route_note(route: &XlmRoute, band: Band, xlm: &XlmExit) -> Option<String> {
+    if route.xlm.is_zero() && route.asset_band == Some(band) {
+        return None;
+    }
+    let pct = |bps: u32| format!("{}.{:02}%", bps / 100, bps % 100);
+    let at_mid = route.xlm.mul_down(xlm.mid_usd).ok()?;
+    match route.asset_band {
+        Some(b) if b == band && route.usd >= at_mid => None,
+        Some(b) => Some(format!(
+            "XLM venues at {}: sized at {} so that selling their {} XLM for USDC (${} vs ${} at the mid) keeps the combined price within the band",
+            pct(band.bps()),
+            pct(b.bps()),
+            route.xlm.raw() / 10_000_000,
+            route.usd.raw() / 10_000_000,
+            at_mid.raw() / 10_000_000,
+        )),
+        None => Some(format!(
+            "XLM venues at {}: no sale fits the band once its XLM is sold for USDC; counted as zero",
+            pct(band.bps())
+        )),
+    }
+}
+
 /// Measures one asset across its SDEX books and, when `rpc` is given, its pinned pools.
 /// Pools against a declared counter token are valued at that token's price in `counters`;
 /// without one they are not counted.
@@ -212,7 +292,7 @@ pub fn measure_asset(
     asset: &Asset,
     usdc: &Asset,
     pools: &[PoolSpec],
-    xlm_usd: Fx,
+    xlm: &XlmExit,
     counters: &CounterPrices,
     cfg: &MeasureConfig,
 ) -> Result<AssetReport, IngestError> {
@@ -221,7 +301,7 @@ pub fn measure_asset(
     let mut mine: Vec<(&PoolSpec, Token<'_>, Fx)> = Vec::new();
     if rpc.is_some() {
         for spec in pools.iter().filter(|p| p.asset == asset.code) {
-            match plan_counter(&spec.counter, usdc, xlm_usd, counters) {
+            match plan_counter(&spec.counter, usdc, xlm.mid_usd, counters) {
                 CounterPlan::Read { token, usd } => mine.push((spec, token, usd)),
                 CounterPlan::Skip { reason, transient } => {
                     let short = spec.contract.get(..8).unwrap_or(&spec.contract);
@@ -302,6 +382,7 @@ pub fn measure_asset(
             },
             label: "SDEX/USDC".into(),
             usd_per_counter: Fx::ONE,
+            paid_in_xlm: false,
             source: Source::Book(book),
         });
     }
@@ -311,7 +392,8 @@ pub fn measure_asset(
                 counter: "XLM".into(),
             },
             label: "SDEX/XLM".into(),
-            usd_per_counter: xlm_usd,
+            usd_per_counter: xlm.mid_usd,
+            paid_in_xlm: true,
             source: Source::Book(book),
         });
     }
@@ -331,6 +413,7 @@ pub fn measure_asset(
                     },
                     label,
                     usd_per_counter,
+                    paid_in_xlm: spec.counter == Counter::Xlm,
                     source: match pool {
                         PoolState::ConstantProduct(p) => Source::Pool(p),
                         PoolState::Quoted(q) => Source::Quoted(q),
@@ -394,11 +477,10 @@ pub fn measure_asset(
         }
         Some(r) => {
             for band in curve_bands()? {
+                let (exits, _) = band_exits(&legs, r.price_usd, band, xlm)?;
                 let mut total = Fx::ZERO;
-                for leg in &legs {
-                    let reference_counter = r.price_usd.div_up(leg.usd_per_counter)?;
-                    let q = leg.exit_against(reference_counter, band)?;
-                    total = total.checked_add(q.counter_raised.mul_down(leg.usd_per_counter)?)?;
+                for e in &exits {
+                    total = total.checked_add(e.usd)?;
                 }
                 curve.push(CurvePoint {
                     band,
@@ -422,17 +504,11 @@ pub fn measure_asset(
                     ));
                 }
             }
-            for leg in &legs {
-                // Reference in this venue's counter units, rounded up: a higher reference
-                // can only lower measured depth.
-                let reference_counter = r.price_usd.div_up(leg.usd_per_counter)?;
-                for &b in &cfg.bands {
-                    by_venue.push(VenueExit::new(
-                        leg.venue.clone(),
-                        b,
-                        leg.exit_against(reference_counter, b)?,
-                        leg.usd_per_counter,
-                    )?);
+            for &b in &cfg.bands {
+                let (exits, route) = band_exits(&legs, r.price_usd, b, xlm)?;
+                by_venue.extend(exits);
+                if let Some(note) = route.as_ref().and_then(|rt| route_note(rt, b, xlm)) {
+                    notes.push(note);
                 }
             }
         }
@@ -465,6 +541,7 @@ pub fn measure_asset(
 mod tests {
     use super::*;
     use crate::counters::CounterQuote;
+    use orbit_core::{Ask, Bid};
 
     fn usdc() -> Asset {
         Asset {
@@ -500,6 +577,103 @@ mod tests {
 
     fn fx(s: &str) -> Fx {
         s.parse().unwrap()
+    }
+
+    fn leg(label: &str, usd_per_counter: Fx, paid_in_xlm: bool, pool: CpPool) -> Leg {
+        Leg {
+            venue: Venue::Sdex {
+                counter: label.into(),
+            },
+            label: label.into(),
+            usd_per_counter,
+            paid_in_xlm,
+            source: Source::Pool(pool),
+        }
+    }
+
+    #[test]
+    fn xlm_legs_are_converted_while_usdc_and_token_legs_keep_their_price() {
+        // USDC priced in XLM: 8 XLM per USDC at the top, then 12 further out.
+        let conv = XlmExit::from_usdc_xlm_book(&OrderBook {
+            bids: vec![Bid {
+                price: fx("7.99"),
+                amount_counter: fx("1000"),
+            }],
+            asks: vec![
+                Ask {
+                    price: fx("8"),
+                    amount_base: fx("2000"),
+                },
+                Ask {
+                    price: fx("12"),
+                    amount_base: fx("20000"),
+                },
+            ],
+        })
+        .unwrap();
+        let pool = |y: &str| CpPool {
+            reserve_asset: fx("1000"),
+            reserve_counter: fx(y),
+            fee_bps: 30,
+        };
+        // Asset at $100: a USDC pool, an XLM pool and a pool against a counter token worth
+        // $0.99, all of about the same dollar size.
+        let token_usd = fx("0.99");
+        let legs = vec![
+            leg("USDC", Fx::ONE, false, pool("100000")),
+            leg("XLM", conv.mid_usd, true, pool("800500")),
+            leg("sUSD", token_usd, false, pool("101010")),
+        ];
+        let (exits, route) = band_exits(&legs, fx("100"), Band::TEN_PCT, &conv).unwrap();
+        let route = route.unwrap();
+        let by = |l: &str| {
+            exits
+                .iter()
+                .find(|e| matches!(&e.venue, Venue::Sdex { counter } if counter == l))
+                .unwrap()
+        };
+        // The USDC and token legs are measured at the full band at their own price.
+        let usdc = pool("100000")
+            .exit_against(fx("100"), Band::TEN_PCT)
+            .unwrap();
+        assert_eq!(by("USDC").quote, usdc);
+        let token = pool("101010")
+            .exit_against(fx("100").div_up(token_usd).unwrap(), Band::TEN_PCT)
+            .unwrap();
+        assert_eq!(by("sUSD").quote, token);
+        assert_eq!(by("sUSD").usd_per_counter, token_usd);
+        // The XLM leg is worth no more than its XLM fetches, and less than at the mid.
+        let xlm = by("XLM");
+        assert!(xlm.usd <= route.usd);
+        let at_mid = pool("800500")
+            .exit_against(fx("100").div_up(conv.mid_usd).unwrap(), Band::TEN_PCT)
+            .unwrap()
+            .counter_raised
+            .mul_down(conv.mid_usd)
+            .unwrap();
+        assert!(xlm.usd < at_mid);
+        assert!(route.asset_band.unwrap() < Band::TEN_PCT);
+    }
+
+    #[test]
+    fn no_xlm_legs_means_no_route() {
+        let conv = XlmExit {
+            mid_usd: fx("0.125"),
+            book: OrderBook::default(),
+        };
+        let legs = vec![leg(
+            "USDC",
+            Fx::ONE,
+            false,
+            CpPool {
+                reserve_asset: fx("10"),
+                reserve_counter: fx("1000"),
+                fee_bps: 30,
+            },
+        )];
+        let (exits, route) = band_exits(&legs, fx("100"), Band::TEN_PCT, &conv).unwrap();
+        assert!(route.is_none());
+        assert_eq!(exits.len(), 1);
     }
 
     #[test]

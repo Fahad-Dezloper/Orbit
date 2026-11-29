@@ -92,6 +92,10 @@ with passing checks. Nothing in this plan writes to mainnet.
 - [x] 5.9a Depth-aware SEP-40 wrapper oracle for new Blend v2 pools (`contracts/depth-guard`):
   built and tested locally (`scripts/depth-guard-demo.sh`); not deployed to any public network
 - [ ] 5.9b Depth-aware caps proposal for the Blend v3 draft
+- [x] 5.11 XLM proceeds valued after conversion to USDC: XLM-paid venues are sized so the
+  asset sale plus the XLM/USDC sale stays within the band, on the SDEX XLM/USDC book
+  (`orbit-core::convert`, `METHODOLOGY.md` §6.1). XLM/USDC AMM pools not yet used for the
+  conversion
 - [ ] 5.10 Own ledger ingestion for order books (Horizon end-of-life; RPC has no offers API)
 
 ## Phase 6: Beyond Stellar venues (after first integrations)
