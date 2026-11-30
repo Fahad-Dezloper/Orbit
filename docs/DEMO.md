@@ -100,16 +100,16 @@ The scan is network-bound: the maths is four orders of magnitude faster than the
 | | Price oracles (Reflector, RedStone NAV) | Oracle Shield | Damper | **Orbit** |
 | --- | --- | --- | --- | --- |
 | Question answered | what is it worth | is this price trustworthy | what does it cost to move the book | **how much can be sold** |
-| Depth measured | – | SDEX near the mid (±40 bps), as a score input | SDEX, USDC cost to clear | ✓ SDEX + Aquarius + Soroswap (Curve, Sushi next), 12 bands to 50% |
-| Soroban AMMs (incl. concentrated) | – | not yet ("requires a dedicated approach") | – | ✓ verified against on-chain balances |
-| Works with no CEX listing | ✓ | needs a CEX reference | ✓ | ✓ reference from Stellar venues |
+| Depth measured | – | SDEX, as a score input | SDEX, USDC cost to clear | ✓ SDEX + Aquarius + Soroswap + Sushi, 12 bands to 50% |
+| Soroban AMMs (incl. concentrated) | – | – | – | ✓ verified against on-chain balances |
+| Works with no CEX listing | ✓ | compares with a CEX price | ✓ | ✓ reference from Stellar venues |
 | Collateral cap for a liquidation bonus | – | – | – | ✓ |
 | On-chain | price | circuit breaker | wrapper, not deployed | ✓ depth oracle (testnet) |
 | History of depth | – | – | – | ✓ append-only, since 21 Nov 2026 |
 
-USDY is the test case: about 98% of its exit is in an Aquarius pool, so any SDEX-only check
-reports a market about 50 times thinner than it is. Oracle Shield and Damper are not rivals
-to replace; the AMM-inclusive figure is the input both lack, and either can read it.
+USDY is the test case: about 99% of its exit is in AMM pools, so an SDEX-only view sees very
+little of it. Oracle Shield and Damper answer different questions, and either can read Orbit's
+AMM-inclusive figure.
 
 Building this in-house means: the order-book unit conventions, constant-product exit maths
 against an external reference, pool discovery and on-chain verification, SAC derivation,
