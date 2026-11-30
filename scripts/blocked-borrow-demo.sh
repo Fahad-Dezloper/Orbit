@@ -9,9 +9,17 @@
 #   (cd contracts/depth-oracle && stellar contract build)
 #   (cd contracts/demo-lender && stellar contract build)
 #   cargo build --release -p orbit-api -p orbit-publisher
+#
+# If port 8000 is taken: start the network elsewhere, add it to the stellar CLI, and set
+# ORBIT_NET (the CLI network name) and ORBIT_LOCAL_URL (default http://localhost:8000).
 set -euo pipefail
 
-NET=local
+NET="${ORBIT_NET:-local}"
+LOCAL_URL="${ORBIT_LOCAL_URL:-http://localhost:8000}"
+# Refuse anything but a local standalone network, whatever it is called.
+stellar network ls --long 2>/dev/null | awk -v n="$NET" '$0=="Name: "n{f=1;next} /^Name: /{f=0} f' \
+  | grep -qx 'Network passphrase: Standalone Network ; February 2017' \
+  || { echo "refusing: $NET is not a local standalone network"; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 ORACLE_WASM=contracts/depth-oracle/target/wasm32v1-none/release/orbit_depth_oracle.wasm
@@ -21,6 +29,8 @@ for w in "$ORACLE_WASM" "$LENDER_WASM"; do [ -f "$w" ] || { echo "missing $w: bu
 # Mainnet SAC addresses (derived and checked in orbit-ingest's tests).
 USTRY=CBLV4ATSIWU67CFSQU2NVRKINQIKUZ2ODSZBUJTJ43VJVRSBTZYOPNUR
 KTB=CBAECV6UVDS6ZKPMC63MUYY4V7Q3KTHR7NLUFGVVGK7K3AQT475QTETP
+# USDC is a price unit, so Orbit publishes no figure for it: the "no depth" case.
+UNMEASURED=CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75
 DEJAAA=CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL
 
 usd() { python3 -I -c "import sys; print(int(round(float(sys.argv[1]) * 10**7)))" "$1"; }
@@ -28,8 +38,8 @@ fmt() { python3 -I -c "import sys; v=sys.argv[1].strip('\"'); print('none' if v 
 
 echo "== local network and accounts"
 exists() { # is the account on the local ledger? (the CLI can report success when it is not)
-  python3 -I -c "import sys,urllib.request; urllib.request.urlopen('http://localhost:8000/accounts/'+sys.argv[1], timeout=5)" \
-    "$(stellar keys address "$1")" >/dev/null 2>&1
+  python3 -I -c "import sys,urllib.request; urllib.request.urlopen(sys.argv[2]+'/accounts/'+sys.argv[1], timeout=5)" \
+    "$(stellar keys address "$1")" "$LOCAL_URL" >/dev/null 2>&1
 }
 fund() { # the local friendbot takes a while after the container starts
   stellar keys address "$1" >/dev/null 2>&1 || stellar keys generate "$1" >/dev/null 2>&1
@@ -59,7 +69,7 @@ DEMO_DATA="$(mktemp -d)"
 trap 'rm -rf "$DEMO_DATA"' EXIT
 ./target/release/orbit-api --once --data-dir "$DEMO_DATA" >/dev/null
 # Local network only: accept a one-sample window; every record carries its sample count.
-./target/release/orbit-publish --network "$NET" --oracle "$ORACLE" --source orbit-publisher \
+./target/release/orbit-publish --network local --rpc "$LOCAL_URL/rpc" --oracle "$ORACLE" --source orbit-publisher \
   --data-dir "$DEMO_DATA" --min-samples 1 | grep -c '^published' | xargs -I{} echo "published {} batches"
 
 pool() { stellar contract invoke --id "$POOL" --network "$NET" "$@" 2>&1; }
@@ -82,7 +92,7 @@ echo
 echo "== what the pool sees (cap = depth within 10% x 50%)"
 echo "  USTRY  cap $(fmt "$(read_only cap --asset "$USTRY")")"
 echo "  KTB    cap $(fmt "$(read_only cap --asset "$KTB")")"
-echo "  deJAAA cap $(fmt "$(read_only cap --asset "$DEJAAA")")   (no market on Stellar; \$3.56M lent against it elsewhere)"
+echo "  deJAAA cap $(fmt "$(read_only cap --asset "$DEJAAA")")   (Templar reports about \$4.2M of it as collateral)"
 
 echo
 echo "== deposits"
@@ -90,7 +100,8 @@ try_deposit "alice: \$150,000 of USTRY"                    orbit-alice "$USTRY" 
 try_deposit "bob:   \$100,000 of USTRY (pool would exceed)" orbit-bob   "$USTRY" 100000
 try_deposit "bob:   \$20,000 of USTRY"                     orbit-bob   "$USTRY" 20000
 try_deposit "alice: \$1,000 of KTB (priced, unsellable)"   orbit-alice "$KTB"   1000
-try_deposit "alice: \$1,000 of deJAAA"                     orbit-alice "$DEJAAA" 1000
+try_deposit "alice: \$2,000,000 of deJAAA (over the cap)"  orbit-alice "$DEJAAA" 2000000
+try_deposit "alice: \$1,000 of USDC (not measured)"        orbit-alice "$UNMEASURED" 1000
 
 echo
 echo "== pool totals"

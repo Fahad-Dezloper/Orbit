@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Docs: state plainly that a token with one deep market sets its own reference (deJAAA, deJTRSY,
+  USDGLO and SolvBTC today), and that classic Stellar AMM pools are not read (about $18K).
+- Docs: figures, limits and threat model brought up to date with v0.2.0.
+- The blocked-borrow demo covers deJAAA with its real figure, runs on any local port, and refuses
+  networks that are not local.
+
 ## v0.2.0 (30 November 2026)
 
 ### Coverage

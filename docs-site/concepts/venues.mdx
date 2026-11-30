@@ -1,6 +1,6 @@
 ---
 title: "Markets read"
-description: "Every place on Stellar where a token can be sold, and how Orbit reads it."
+description: "The places on Stellar where Orbit measures a sale, and how it reads them."
 ---
 
 | Market | Type | How Orbit reads it |
@@ -13,8 +13,8 @@ description: "Every place on Stellar where a token can be sold, and how Orbit re
 
 ## Pools are pinned
 
-Orbit does not discover pools automatically. Each pool is listed in `assets.toml` and checked on
-every read:
+Orbit counts only pools listed in `assets.toml`, and checks each one on every read. `orbit pools`
+scans the venues for pools that are not listed yet, and runs weekly. Each listed pool must pass:
 
 - its tokens must be exactly the measured token and the counter (USDC, XLM, or a declared
   counter token);
@@ -42,11 +42,14 @@ counted yet.
 
 For several tokens nearly all of the market is outside the order book:
 
-- **USDY**: about 98% of what can be sold sits in one Aquarius pool.
+- **USDY**: about 99% of what can be sold sits in a Sushi pool and an Aquarius pool.
 - **deJAAA and deJTRSY**: the only markets are Sushi v3 pools, about $1.5M each sellable within
   10%.
 - **USTRY**: about 30% of its market is in AMM pools.
 
 ## Not read yet
 
-Curve (on Stellar since 29 Oct 2026), Comet and Stellar Broker; pools against AQUA and KPOP.
+- **Curve** and **Comet**: no pools for these tokens as of Nov 2026. **Stellar Broker** is a router
+  over other venues, so it adds no depth of its own.
+- **Classic Stellar AMM pools**: about $18K for these tokens, none of it RWAs (30 Nov 2026).
+- Three-token pools, and pools against AQUA and KPOP.

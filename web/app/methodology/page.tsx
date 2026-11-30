@@ -26,7 +26,7 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    title: "Every market on Stellar",
+    title: "Order books and AMM pools",
     body: (
       <>
         Orbit reads the SDEX order book (Stellar’s built-in exchange) and the AMM pools on
@@ -40,7 +40,7 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
     body: (
       <>
         Each market shows a slightly different price. Orbit takes the middle price of the markets
-        that hold real money, so one small or fake market can’t set the price for everyone.
+        that hold real money, so a small or fake market can’t set it. If only one market is deep, that market sets the price, so pair Orbit with a price check.
       </>
     ),
   },
@@ -87,9 +87,10 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
 ];
 
 const LIMITS = [
-  "Some newer markets (Curve, Comet and Stellar Broker) are not counted yet. Leaving a market out can only make the number lower, never higher.",
+  "Some tokens have only one deep market, so that market sets its own price. Orbit measures depth; it does not check that a price is right.",
+  "Classic Stellar AMM pools, Curve and three-token pools are not counted yet. Leaving a market out can only make the number lower, never higher.",
   "Buying back from the issuer, or selling on other blockchains, is not counted. Only Stellar’s own markets are.",
-  "Someone with a lot of money could keep fake buyers in place for a whole day. Planned fixes make that slow and expensive.",
+  "Someone with a lot of money could keep real buyers in place for a whole week to raise a number, then pull them.",
   "The contract has an internal security review, but no outside audit yet.",
 ];
 

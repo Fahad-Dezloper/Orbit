@@ -21,7 +21,7 @@ lender takes the loss.
 
 <Warning>
   A price is about **one** token. A lender's risk is about **all** the collateral at once. Those
-  are different questions, and today only the first is answered on Stellar.
+  are different questions, and oracles answer only the first.
 </Warning>
 
 ## What happened at YieldBlox
@@ -37,9 +37,10 @@ Sources: BlockSec, Halborn, QuillAudits and Blockaid write-ups of the 22 Feb 202
 
 ## What Stellar fixed, and what it didn't
 
-After the hack, Reflector added AMM pools as price sources, Oracle Shield (Sun Zu Lab) added
-price checks and circuit breakers, and Blend's v3 draft adds borrow limits. All three make the
-**price** harder to fake. None measures how much can be **sold**.
+After the hack, Reflector added AMM pools as price sources, Oracle Shield (Sun Zu Lab) scores how
+trustworthy a price is and can trip a circuit breaker, and Blend's v3 draft adds borrow limits.
+These protect the **price** and the pace of borrowing. Orbit adds the next question: at that
+price, how many dollars of the token could be **sold**?
 
 The next loss does not need a fake price. A correctly priced token on a thin market is still
 dangerous when a lender holds more of it than buyers would take.

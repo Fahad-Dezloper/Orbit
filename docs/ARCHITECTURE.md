@@ -4,7 +4,7 @@
             public Stellar data (read-only)
    ┌───────────────────────┬──────────────────────────┐
    │ Horizon /order_book   │ Soroban RPC              │
-   │ (SDEX bids and asks)  │ (AMM pool reserves)      │
+   │ (SDEX bids and asks)  │ (AMM reserves, quotes)   │
    └──────────┬────────────┴────────────┬─────────────┘
               ▼                         ▼
         crates/orbit-ingest   (I/O only: fetch, parse, verify issuers via SEP-1)
@@ -46,17 +46,19 @@
   `dx' = x * ((1 - f)/(1 - s) - 1)`, raising `y * dx' / (x + dx')`. With no fee this is
   exactly `s * y`.
 - **Reference price**: every venue is measured from one reference per asset, the upper median
-  of the own-prices of venues holding at least $100 of depth. A venue is never its own
-  reference, a thin venue cannot move it, and pushing one venue can only shrink the others.
+  of the own-prices of venues holding at least $100 of depth and 5% of the deepest venue's. A thin
+  venue cannot move it. With a single qualifying venue, that venue sets it (`METHODOLOGY.md` §4).
 - **AMM exit against a reference** `r`: the average sale price `(1 - f) y / (x + dx')` must stay
   at or above `r (1 - s)`, so `x + dx' <= (1 - f) y / (r (1 - s))`. A pool already below the
   floor contributes nothing.
 - **Pool identity**: a pinned pool counts only if its two tokens equal the SAC ids derived
-  locally from `sha256(network id, asset)`, and (Aquarius) its type is constant-product.
+  locally from `sha256(network id, asset)`, and its type matches how it is pinned (constant-product
+  or quoted). Contract-only tokens are identified by the contract their issuer lists.
 - **Rounding** always understates depth: amounts round down, base absorbed rounds up, the
   price floor rounds up. No floating point anywhere in `orbit-core`.
-- **Published depth** = minimum of per-snapshot exit over the window (default 24h), so depth
-  that is placed and pulled cannot inflate the figure.
+- **XLM proceeds** count only at the USDC they fetch, with the band on both sales together.
+- **Published depth** = minimum of per-snapshot exit over 7 days, with coverage rules on the last
+  24h, so depth that is placed and pulled cannot inflate the figure.
 - **Issuer identity** is resolved from each issuer's own `stellar.toml` (SEP-1), never from
   Horizon's asset list, which contains impostor tokens.
 
@@ -65,9 +67,13 @@
 ```
 crates/orbit-core     pure math + types
 crates/orbit-ingest   Horizon / Soroban RPC / SEP-1 clients
-crates/orbit-cli      `orbit measure`
-crates/orbit-api      HTTP service (phase 4)
-contracts/depth-oracle Soroban contract (own workspace, wasm target)
-web/                  dashboard (phase 4)
-docs/                 idea, architecture, plan, security, methodology
+crates/orbit-cli      `orbit measure`, `orbit pools`
+crates/orbit-api      HTTP service, history, static export
+crates/orbit-publisher publishes windows to the oracle
+contracts/depth-oracle the on-chain oracle (own workspace, wasm target)
+contracts/depth-guard  SEP-40 wrapper that withholds a price when depth is too thin
+contracts/demo-lender  a pool that caps collateral by depth (local demo)
+web/                  dashboard
+docs-site/            documentation (Mintlify)
+docs/                 idea, architecture, plan, security, methodology, threats
 ```

@@ -21,28 +21,27 @@ between them is where money is lost.
   Blend's contracts had no bug. The missing input was **depth**.
 - After the exploit, auditors prescribed three fixes: minimum liquidity thresholds, circuit
   breakers, and market depth validation. Thresholds exist in-house at some protocols. A
-  circuit breaker (Sun Zu Lab's Oracle Shield) reads SDEX depth near the mid as a
-  score input; Damper (open source, not deployed) measures the cost to clear the SDEX book.
-  **Neither counts the Soroban AMM pools, and neither produces a sellable-dollar cap.** That
-  is the gap Orbit fills.
+  circuit breaker (Sun Zu Lab's Oracle Shield) uses SDEX depth as one input to a price score;
+  Damper (open source, not deployed) measures the cost to clear the SDEX book. Orbit works on
+  the third: a sellable-dollar figure across order books **and** AMM pools, and a cap from it.
 
-## What we measured (live, read-only, 18 to 19 Nov 2026)
+## What we measured (live, read-only, 30 Nov 2026)
 
-Real exit = USD raised selling into the Stellar venues we read (SDEX order books plus Soroban AMM
-pools) before losing more than 10%.
+Dollars a seller could raise on the venues Orbit reads before the average price falls 10%.
 
-| Token | Real exit on Stellar | Note |
+| Token | Sellable | Note |
 | --- | ---: | --- |
-| USTRY (US Treasuries) | ~$380K | healthy, for now |
-| CETES (Mexican bills) | ~$379K | healthy, for now |
-| USDY (Ondo) | ~$102K | thin for 3,321 holders |
-| TESOURO (Brazil bonds) | ~$58K | shallow |
-| 6 more Etherfuse bond tokens | $1 to $4 each | dead; no lender accepts them |
-| **deJAAA (Centrifuge)** | **$0** | **$3.56M of USDC borrowed against it on Templar** |
+| deJAAA (Centrifuge) | $1.61M | One Sushi v3 pool; about $4.2M of it is collateral on Templar |
+| USTRY (US Treasuries) | $389K | SDEX and Aquarius |
+| CETES (Mexican bills) | $386K | mostly SDEX |
+| USDY (Ondo) | $333K | 99% in AMM pools |
+| TESOURO (Brazil bonds) | $66K | shallow |
+| 6 more Etherfuse bond tokens | about $0 | no price on any venue |
 
-deJAAA is the sharpest case: about $3.56M of Stellar USDC is lent against it in Templar's
-markets (contracts on NEAR, assets bridged from Stellar), priced by a single NAV feed, and
-there is no deJAAA pool or order book anywhere on Stellar. That is a cannot-liquidate risk.
+deJAAA is the sharpest case. Templar's markets (contracts on NEAR) hold about $4.2M of it as
+collateral, by Templar's own figures, against about $1.6M that could be sold on Stellar at a 10%
+drop. A full liquidation would not clear there. (Earlier notes said deJAAA had no Stellar market;
+its Sushi pool was not read then.)
 
 ## What Orbit is
 

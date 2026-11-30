@@ -335,7 +335,7 @@ export default async function Page() {
         <h1>Live market depth for Stellar RWAs</h1>
         <p>
           How many dollars of each token a lender could really sell right now, checked across
-          every Stellar market every 30 minutes. Open source, free to read, and yours to run.
+          SDEX and AMM pools every 30 minutes. Open source, free to read, and yours to run.
         </p>
       </section>
 

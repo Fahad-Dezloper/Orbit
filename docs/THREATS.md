@@ -16,9 +16,9 @@ There are two ways to "break" Orbit, and they are not equally hard.
 The MPC comparison fits the first column only. In threshold signing an attacker must break
 most key holders at once. To make Orbit *lie*, an attacker has to beat the SEP-1 issuer
 check, the locally derived token ids, the on-chain balance check on every pool, the
-cross-venue reference, several independent RPC providers, the publisher key **and** the
+cross-venue reference (where several venues qualify), several independent RPC providers, the publisher key **and** the
 contract's bounds. The second column is different in kind: nothing is compromised. The market
-really was deep for a day, and then it wasn't. Cryptography cannot fix that; only economics
+really was deep for a week, and then it wasn't. Cryptography cannot fix that; only economics
 can.
 
 ## 1. Making Orbit lie (hard)
@@ -28,7 +28,7 @@ can.
 | SEP-1 issuer check | Impostor tokens with the same code | Control of the issuer's website |
 | Locally derived SAC ids | Pools holding look-alike tokens | Breaking SHA-256 |
 | On-chain balance check | A pool (upgraded or malicious) claiming reserves or quotes it cannot pay | Making the token contract itself lie |
-| Cross-venue reference, 5% relative floor | One venue, or cheap pools at a made-up price, setting the price | Real depth at several venues at once |
+| Cross-venue reference, 5% relative floor | One venue, or cheap pools at a made-up price, setting the price | Real depth at several venues at once. **Tokens with one qualifying venue do not have this layer** |
 | RPC rotation across 3 providers; network check on each | One provider feeding false state or rate-limiting a run into missing venues | Compromising all providers in rotation |
 | Incomplete runs are not samples | Missing data dragging the figure down (or being mistaken for real) | n/a |
 | Publisher key (OS keychain) | Signing false figures | Stealing the key; contract bounds and admin rotation still limit the damage |
@@ -45,14 +45,14 @@ With samples at fixed times, an attacker can place offers or concentrated-liquid
 seconds before each sample and cancel after (Stellar ledgers close every ~5 s), paying only
 fees. **Fixed:** sample times are randomized ±25% around the interval.
 
-### 2b. Patient capital (open, the main risk)
+### 2b. Patient capital (the main risk; slower since 5.5)
 1. Place real buy-side liquidity and leave it long enough for the windowed minimum to rise (7 days since 5.5).
 2. A lender raises its cap; the attacker deposits up to it and borrows.
 3. Pull the liquidity in one transaction, in the same ledger as the borrow, and move the price.
 
-**Cost:** mostly the time value of the parked capital. $1M for 48h at 4–5% is about $250–300.
+**Cost:** mostly the time value of the parked capital. $1M for 7 days at 4–5% is about $770–960.
 For a treasury token, being filled is not a deterrent: the attacker buys bonds at a discount.
-**A 24h window makes this slow, not expensive.** Real attackers are patient: the March 2026
+**A 7-day window makes this slow and public, still not expensive.** Real attackers are patient: the March 2026
 Venus THE exploit was accumulated over about nine months.
 
 ### 2c. Liquidity that leaves under stress (open, no attacker needed)
@@ -72,10 +72,10 @@ exposure and blind to the next hour.
 | **Offer age filter**: count only offers resting for N hours | Defeats place-then-pull even with luck on timing | Built, off by default (5.7): removes active market makers, who reprice constantly (`METHODOLOGY.md` §7.1) |
 | Rate-limited cap growth, cap on *borrowed* amount | Exposure grows gradually and is bounded by what can be taken | Lender side (Blend v3 draft adds a 5-hour borrow limiter) |
 
-The honest claim after 5.5–5.7: **not "cannot be gamed", but gaming it costs real, spread
-out capital, parked in public for a week, where anyone can sell into it.** Until then: Orbit
-blocks the YieldBlox class (no depth at all) and timed spoofing, and makes patient attacks
-slow but not yet costly.
+The honest claim with 5.5 on: **not "cannot be gamed", but gaming it means real capital parked in
+public for a week, where anyone can sell into it.** Orbit blocks the YieldBlox class (no depth at
+all) and timed spoofing. With the optional filters (5.6, 5.7) off, one account can still supply
+all of that capital.
 
 ## 3. Past incidents, and whether this would have helped
 
@@ -129,8 +129,9 @@ read, so any of them can use its figures, and it can use theirs.
 | Pyth, Reflector | Price feeds on Stellar | No depth |
 
 What Orbit adds: depth computed from verified book and pool state (SDEX, Aquarius including
-concentrated and stable pools, Soroswap, Sushi), never from a venue's own quote; one
-manipulation-resistant reference; a USD liquidation curve and a cap for RWA collateral,
+concentrated and stable pools, Soroswap, Sushi), never from a router's quote API (concentrated and
+stable pools are sampled from the pool contract's own quotes, checked against its balances); one
+cross-venue reference where several venues qualify; a USD liquidation curve and a cap for RWA collateral,
 published on-chain with an append-only history. It needs no outside market: the reference comes
 from Stellar venues themselves.
 
@@ -143,9 +144,9 @@ from Stellar venues themselves.
 3. Issuers guaranteeing NAV redemption or market making while lenders price at NAV (already
    true for USDY and deJAAA).
 
-New venues appear: Curve launched on Stellar on 29 Oct 2026 and Sushi pools from Sep 2026
-are not yet read. A pinned list understates depth safely but goes stale; venue coverage has
-to be maintained (plan 2.10).
+New venues appear: Curve launched on Stellar on 29 Oct 2026 (no pools for measured tokens yet).
+A pinned list understates depth safely but goes stale; venue coverage has
+to be maintained (`orbit pools` flags new ones weekly).
 
 Also structural: issuer or validator freezes (CAP-77, auth revocation) remove offers
 instantly; Horizon end-of-life removes the easy order-book API; liquidity for some tokens

@@ -25,7 +25,7 @@ number can cost someone real money, so correctness is a security property here.
 | Impostor assets with the same code | Issuer pinned by SEP-1; asset id = code + issuer |
 | Impostor or swapped AMM pools | Pool tokens must equal SAC ids derived locally from the network id and asset; pool type must match how it is pinned |
 | A pool lying about itself (pools are upgradeable and self-report reserves and quotes) | Reported reserves and quoted outputs are checked against the balances the token contracts report for the pool; a pool claiming more than it holds is rejected |
-| A venue pushing its own price to look deep | One cross-venue reference (upper median of venues with real depth); a thin venue cannot set it; pushing one venue only lowers the others |
+| A venue pushing its own price to look deep | One cross-venue reference (upper median of venues with real depth); a thin venue cannot set it. **Not covered:** a token with one qualifying venue (`METHODOLOGY.md` §4) |
 | RPC pointed at the wrong network | `getNetwork` passphrase checked before any read |
 | Reading pools moves funds | Pools are read by simulation only; the simulated source account is all zeros and nothing is signed or submitted |
 | Unit errors (Horizon bid/ask units) | One parsing path in `horizon.rs`; unit tests pin the convention (a bid's amount is in the counter asset), and live figures were checked against the research snapshot |
@@ -35,7 +35,7 @@ number can cost someone real money, so correctness is a security property here.
 | Admin key loss or compromise | `set_admin` moves the role only with both the current and the new admin's signatures; a production admin should be a multisig account |
 | Upstream outage or tampering (Horizon/RPC) | Timeouts, bounded retries with back-off, network passphrase check. **Not yet built:** cross-checking figures against a second Horizon and RPC provider before publishing (plan 5.1b) |
 | Contract state archival | Instance and record TTL extended on every publish |
-| Secrets in the repo | No keys in code or config; `.env` ignored; publisher key from the environment only |
+| Secrets in the repo | No keys in code or config; `.env` and `secrets/` ignored; the publisher key lives in a `stellar` CLI keystore, a Docker secret or a CI secret |
 
 ## Service and dashboard
 
@@ -56,7 +56,8 @@ number can cost someone real money, so correctness is a security property here.
   read as flags are rejected.
 - Reads the oracle before writing and publishes only newer windows, so it cannot replay a
   timestamp; if the read fails it publishes nothing.
-- Mainnet is not a selectable network in the binary until the external review (phase 5).
+- Mainnet is refused unless `--mainnet-unaudited` is passed and the full 12-sample window is met;
+  the deployment script refuses it outright until the external review.
 - Batches of 10 updates per transaction keep well inside Soroban resource limits.
 
 ## Rules for contributors

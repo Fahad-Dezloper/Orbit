@@ -35,8 +35,9 @@ with passing checks. Nothing in this plan writes to mainnet.
 - [x] 2.8 Parallel ingestion: one stellar.toml fetch per issuer, assets and venues read
   concurrently, bounded RPC concurrency with 429 back-off, pool metadata cached (17s to 4s)
 - [x] 2.9 Liquidation curve (0.5% to 50%) and collateral cap for a liquidation bonus
-- [~] 2.10 New venues: Sushi v3 done (deJAAA, deJTRSY); Curve (on Stellar since 29 Oct
-  2026), Comet and Stellar Broker still to do; [x] a check that flags new pools for pinned
+- [~] 2.10 New venues: Sushi v3 done (deJAAA, deJTRSY, USDY, PYUSD); Curve and Comet have no pools
+  for measured tokens (checked Nov 2026), Stellar Broker only routes; classic Stellar AMM pools
+  still to do (about $18K); [x] a check that flags new pools for pinned
   assets (`orbit pools`, run weekly by `.github/workflows/pools.yml`)
 - [x] 2.11 More issuers: Franklin Templeton (BENJI family) and WisdomTree funds, 29 tokens in
   all; issuer files with a broken unrelated section are read entry by entry

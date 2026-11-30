@@ -38,6 +38,10 @@ description: "Every token, every market, from the most recent reading."
 </ResponseField>
 <ResponseField name="skipped" type="object[]">Tokens that could not be measured this time, with the reason.</ResponseField>
 <ResponseField name="lenders" type="object[]">Raw lending-pool holdings; see [Lenders](/api/lenders).</ResponseField>
+<ResponseField name="counters" type="object[]">
+  Counter tokens other than USDC and XLM: `code`, `issuer`, `price_pool`, and either `usd` or the
+  `reason` it is not counted.
+</ResponseField>
 <ResponseField name="stats" type="object">`duration_ms`, `assets`, `venues`, `sep1_domains`.</ResponseField>
 
 <RequestExample>

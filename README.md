@@ -25,14 +25,14 @@ collateral could actually be sold.
 Auditors prescribed market-depth validation afterwards. On Stellar that is hard to do by hand:
 much of the RWA market sits in AMM pools that order-book tools never see (for USDY, 99% of the
 sellable depth is in Sushi and Aquarius pools), and RWA tokens often trade on no exchange, so there
-is no outside price to check against. Orbit measures all of it, continuously, and publishes it
-where contracts can read it.
+is no outside price to check against. Orbit measures order books and AMM pools together,
+continuously, and publishes the result where contracts can read it.
 
 ## What it measures
 
 For every token, at 2%, 10% and 25% price drops, plus a 12-point curve from 0.5% to 50%: the US
-dollars a seller could raise across **every Stellar venue** before the **average** sale price
-falls that far below one fair reference price.
+dollars a seller could raise across **every venue Orbit reads** (SDEX, Aquarius, Soroswap and
+Sushi) before the **average** sale price falls that far below one fair reference price.
 
 Live reading, 30 Nov 2026, 10% drop:
 
@@ -71,8 +71,10 @@ absorb (about $1.6M at a 10% drop). That is the exact situation Orbit exists to 
    (SEP-1) lists it, which keeps out impostor tokens with the same code. A pool counts only if
    its tokens match addresses Orbit derives itself and its reserves match what the token
    contracts say it holds.
-3. **One fair price.** The reference is the upper median of venues with real depth, so no venue
-   can vouch for its own price and a thin market cannot set it.
+3. **One fair price.** The reference is the upper median of venues with real depth, so a thin
+   market cannot set it. A token with a single deep market has no second opinion, so there that
+   market sets its own reference (deJAAA, deJTRSY, USDGLO and SolvBTC today); see
+   [known limits](https://fahad-dezloper.github.io/Orbit/security/limits/).
 4. **Measure the exit.** Walk each order book and pool from that price, at every band, in
    fixed-point maths that always rounds towards less depth. Proceeds paid in XLM count only at
    the USDC they fetch, with the band applied to both sales together.
@@ -188,7 +190,7 @@ stellar container start local
 | Self-hosting (Docker) | Ready, tested end to end on a local network |
 | Depth guard (SEP-40 wrapper for Blend) | Built and tested on a local network; not deployed |
 | Mainnet oracle | After an external audit |
-| Not yet measured | Curve, Comet and Stellar Broker have no pools for these tokens today; three-token and Curve pools; XLM and USDC themselves |
+| Not yet measured | Curve, Comet and Stellar Broker have no pools for these tokens today; classic Stellar AMM pools (about $18K for these tokens), three-token and Curve pools; XLM and USDC themselves |
 
 Everything planned and done: [`docs/PLAN.md`](docs/PLAN.md).
 

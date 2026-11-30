@@ -1,6 +1,6 @@
 ---
 title: "One fair price"
-description: "Why no single market sets the price."
+description: "Why a thin market cannot set the price."
 ---
 
 Every market shows a slightly different price for the same token. If each market were measured
@@ -17,9 +17,16 @@ Orbit instead measures **every** market from one **reference price**:
 If no market qualifies, the token has no reference and every figure is zero.
 
 <Check>
-  A thin market cannot move the reference, and no market vouches for its own price. To shift
-  the reference, an attacker would need real money in several markets at once.
+  A thin market cannot move the reference. Where three or more markets qualify, shifting it takes
+  real money in several of them at once.
 </Check>
+
+<Warning>
+  **Fewer markets, weaker check.** With two qualifying markets the higher price is used, which
+  can only lower measured depth. With one, that market sets its own reference. On 30 Nov 2026
+  that was the case for deJAAA, deJTRSY, USDGLO and SolvBTC: their figures show what that market
+  would pay from its own price, not that the price is right. Pair Orbit with a price check.
+</Warning>
 
 ## Price gaps
 

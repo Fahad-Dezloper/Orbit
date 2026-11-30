@@ -69,13 +69,15 @@ returns 0.85 of the sum of two venues that each reproduce on their own.
 **Where Orbit is conservative.** Stable pools are sampled only up to 80% of their USDC, so
 PYUSD, USDGLO and USDx credit nothing beyond 2% though the pools would give more.
 
-**Where Orbit may overstate.**
+**Where Orbit may overstate.** The first point was fixed after this run; the others stand as
+[known limits](/security/limits).
 
-- **XLM is valued at the mid.** Proceeds from XLM-paired venues are counted at the XLM/USDC
+- **XLM was valued at the mid (fixed on 30 Nov 2026).** In this run, proceeds from XLM-paired venues were counted at the XLM/USDC
   mid with no cost to convert them. SolvBTC's 10% exit is 2.27M XLM; turned into USDC it
   fetches 9.9% less, so the seller ends about 19% below the reference. AQUA loses 4.1%. At
-  2% the cost is under 0.5%.
-- **One venue, one price.** USDY, USDGLO, oUSD, SolvBTC, deJAAA and deJTRSY have a single
-  qualifying venue, so that venue sets its own reference.
+  2% the cost is under 0.5%. Orbit now counts XLM only at the USDC it fetches
+  ([how](/concepts/exit-liquidity)).
+- **One venue, one price.** USDY, USDGLO, oUSD, SolvBTC, deJAAA and deJTRSY had a single
+  qualifying venue, so that venue set its own reference. USDY now has two (Sushi and Aquarius).
 - **Unchecked venues.** Sushi v3 (deJAAA, deJTRSY), Aquarius concentrated pools and Soroswap
   pools are not covered by either router or by the script's recomputation.

@@ -71,9 +71,12 @@ reference only if it holds at least $100 **and** at least 5% of the deepest venu
 the widest band, measured from its own price; an absolute floor alone is too cheap to clear. The reference is the
 **upper median** of the remaining venues' prices.
 
-- No venue is its own reference, so pushing one venue's price moves only that venue.
 - A thin venue cannot set the price at all.
+- With three or more qualifying venues, pushing one venue's price moves only that venue.
 - An even split resolves to the higher price, which can only lower measured depth.
+- **With one qualifying venue, that venue sets its own reference.** On 30 Nov 2026 this held for
+  deJAAA, deJTRSY, USDGLO and SolvBTC. The figure is then what that market pays from its own
+  price; it says nothing about whether the price is right.
 - If no venue qualifies there is no reference and the asset's depth is **zero**.
 
 Venues whose own price is more than 2% from the reference are reported in the notes.
@@ -238,7 +241,8 @@ pinned Blend v2 pools (`[[lender]]` in `assets.toml`):
   factor. A reserve whose supplied value exceeds the exit at the bonus is flagged: a full
   liquidation of it would not clear on Stellar.
 
-Only Blend is read. Templar and other lenders are not yet.
+Templar's markets (on NEAR) are read from Templar's own API, matched by pinned token ids and
+labelled "reported": they cannot be verified on Stellar. Other lenders are not read.
 
 ## 9. Arithmetic
 
@@ -262,7 +266,7 @@ first).
   most at wide bands. The reference-eligibility depth in §4 still values XLM at the mid; it
   only decides which venues may set the price, never how much is counted.
 - Venues not pinned (new pools, pools against undeclared counter tokens such as AQUA and
-  KPOP, and as of Nov 2026 Curve, Comet and Stellar Broker) are not counted. This
+  KPOP, three-token pools and Curve) are not counted. This
   understates depth.
 - A venue paid in a counter token other than USDC or XLM is valued at that token's
   one-unit sale price. The cost of then selling a large amount of the token for USDC is not
@@ -277,5 +281,7 @@ first).
 - Tokens whose issuer file cannot be fetched (such as Matrixdock's XAUM) are left out on
   purpose.
 - Sushi v3 quotes are sampled up to 80% of the pool's USDC; exit beyond that is not credited.
-- Lender holdings cover pinned Blend v2 pools only; Templar, where most Stellar RWA
-  borrowing sits, is not read.
+- Lender holdings cover pinned Blend v2 pools and Templar (reported, not verified) only.
+- Classic Stellar AMM pools are not read: about $18K on the USDC and XLM side for measured tokens
+  on 30 Nov 2026, none of it RWAs.
+- Tokens with one qualifying venue have no independent reference (§4).

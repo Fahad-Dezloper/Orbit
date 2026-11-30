@@ -10,7 +10,8 @@ description: "One token's latest reading and its windowed minimum (7 days) at ea
 
 <ResponseField name="measured_at" type="number">Time of the latest reading.</ResponseField>
 <ResponseField name="report" type="AssetReport">The token's entry from [Latest reading](/api/latest).</ResponseField>
-<ResponseField name="window_secs" type="number">Length of the window: 86400.</ResponseField>
+<ResponseField name="window_secs" type="number">Coverage window: 86400. The last 24 hours must hold enough readings.</ResponseField>
+<ResponseField name="sustain_secs" type="number">Span the minimum is taken over: 604800 (7 days).</ResponseField>
 <ResponseField name="windowed" type="object[]">
   One per band (2%, 10%, 25%). Either
   `{ status: "ok", band, min_exit_usd, verdict, samples, from_ts, to_ts }` or
@@ -23,6 +24,7 @@ description: "One token's latest reading and its windowed minimum (7 days) at ea
 {
   "measured_at": 1795423392,
   "window_secs": 86400,
+  "sustain_secs": 604800,
   "windowed": [
     { "status": "ok", "band": 1000, "min_exit_usd": "352896.0000000", "verdict": "healthy", "samples": 46 },
     { "status": "insufficient", "band": 2500, "reason": "not enough fresh samples in the window: have 3, need 12" }

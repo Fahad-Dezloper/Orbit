@@ -1,33 +1,32 @@
 # Demo: exit liquidity for Stellar RWAs
 
-A five-minute walkthrough. Every number below is from a live, read-only measurement of
-Stellar mainnet on 21 Nov 2026.
+A five-minute walkthrough. Figures are from live, read-only measurements of Stellar mainnet on
+30 Nov 2026 unless a date says otherwise.
 
 ## 1. The problem
 
-In February 2026 the YieldBlox pool on Blend lost **$10.97M** against a token whose price
-was reported correctly. The market behind that price was so thin that the collateral could
-not be sold when it had to be. A price feed says what one token is worth; it does not say
+In February 2026 the YieldBlox pool on Blend lost **$10.97M** against a token whose
+market price had been pushed by a single order. The oracle reported what the market showed, and
+the market was so thin that the collateral could not be sold when it had to be. A price feed says what one token is worth; it does not say
 how much of it can be sold.
 
-Auditors prescribed **market-depth validation** afterwards. The checks that exist today
-read the SDEX order book only, and lenders on Stellar still size RWA collateral from price
-(or NAV) alone.
+Auditors prescribed **market-depth validation** afterwards. Order-book checks alone miss much of
+the RWA market, which sits in AMM pools.
 
 ## 2. What it measures, live
 
 | Asset | Exit @10% | Where it is | Verdict |
 | --- | ---: | --- | --- |
-| USTRY | $371,837 | SDEX $261K · Aquarius $107K · Soroswap $4.5K | healthy |
-| CETES | $361,535 | SDEX $260K · Aquarius $102K | healthy |
-| USDY | $103,118 | Aquarius $101K · SDEX only **$2.2K** | healthy |
-| TESOURO | $57,729 | SDEX $52K · Aquarius $5.3K | shallow |
+| deJAAA | $1,612,242 | Sushi v3 | healthy |
+| USTRY | $388,866 | SDEX, Aquarius, Soroswap | healthy |
+| CETES | $385,669 | SDEX, Aquarius | healthy |
+| USDY | $333,124 | Sushi and Aquarius; SDEX only **$2.3K** | healthy |
+| TESOURO | $66,343 | SDEX, Aquarius | shallow |
 | MEX, CETESZ, EUROB, GILTS, KTB, MEXe | **$0** | bids only, no price on any venue | dead |
 
-- **6 of the 10** freely tradable RWA tokens on Stellar cannot be sold at all.
-- Measuring the SDEX alone gets USDY wrong by **~50x**: its market is an Aquarius pool.
-- A lender elsewhere has **$3.56M** borrowed against deJAAA, which has **$0** of exit on
-  Stellar (research figure, 19 Nov).
+- Measuring the SDEX alone gets USDY wrong by more than **100x**: its market is in AMM pools.
+- Templar's markets hold about **$4.2M** of deJAAA as collateral (Templar's own figures), against
+  $1.6M that could be sold on Stellar at a 10% drop.
 
 ## 3. The number a lender actually needs
 
@@ -35,7 +34,7 @@ A liquidator paid a bonus `b` only acts if it can sell the seized collateral at 
 below the price. So **the exit at band `b` is the most collateral that can be liquidated
 on-chain at that bonus.** Orbit computes that curve for every asset, from 0.5% to 50%:
 
-- USTRY at a 5% bonus: **$314,464** can be liquidated right now. Above that, a pool is
+- USTRY at a 5% bonus: **$331,346** can be liquidated right now. Above that, a pool is
   holding bad debt it cannot clear.
 - `GET /v1/assets/USTRY/cap?bonus_bps=500&safety_bps=5000` turns the windowed minimum of that
   figure into a recommended collateral cap.
@@ -45,23 +44,24 @@ on-chain at that bonus.** Orbit computes that curve for every asset, from 0.5% t
 `scripts/blocked-borrow-demo.sh` runs the whole chain on a local network: a live mainnet
 measurement, published to the depth oracle, read by a small lending pool
 (`contracts/demo-lender`) that refuses collateral the market could not absorb. The pool
-takes collateral up to the depth within 10%, less a 50% safety margin. Run of 22 Nov 2026:
+takes collateral up to the depth within 10%, less a 50% safety margin. Run of 30 Nov 2026:
 
 ```
 == what the pool sees (cap = depth within 10% x 50%)
-  USTRY  cap $191,233
+  USTRY  cap $194,510
   KTB    cap $0
-  deJAAA cap none   (no market on Stellar; $3.56M lent against it elsewhere)
+  deJAAA cap $806,121   (Templar reports about $4.2M of it as collateral)
 
 == deposits
   ACCEPTED  alice: $150,000 of USTRY
   REFUSED   bob:   $100,000 of USTRY (pool would exceed)   DepthCapExceeded: the market cannot absorb it
   ACCEPTED  bob:   $20,000 of USTRY
   REFUSED   alice: $1,000 of KTB (priced, unsellable)      DepthCapExceeded: the market cannot absorb it
-  REFUSED   alice: $1,000 of deJAAA                        NoFreshDepth: no depth data, no collateral
+  REFUSED   alice: $2,000,000 of deJAAA (over the cap)     DepthCapExceeded: the market cannot absorb it
+  REFUSED   alice: $1,000 of USDC (not measured)           NoFreshDepth: no depth data, no collateral
 
 == pool totals
-  USTRY collateral $170,000 of cap $191,233
+  USTRY collateral $170,000 of cap $194,510
   KTB   collateral $0
 ```
 
@@ -72,12 +72,11 @@ could add it to its supply path.
 
 | | |
 | --- | --- |
-| Full scan: 10 assets, 29 venues (20 order books, 9 AMM pools) | **4.0 s** (was 17 s) |
-| Depth maths for one asset's full 12-band curve | **22 µs** (all ten assets: 0.2 ms) |
-| Soroban RPC calls per pool per run, after warm-up | **1** (tokens/type/fee cached 6h) |
-| Measurement cadence / published window | every 30 min / minimum over 24h, ≥12 samples |
+| Full scan: 46 tokens, 122 venues | about **27 s** on a GitHub Actions runner (30 Nov 2026) |
+| Depth maths for one asset's full 12-band curve | **22 µs** (measured 22 Nov 2026) |
+| Measurement cadence / published window | about every 30 min / minimum over 7 days, at least 12 samples in 24h |
 | On-chain oracle reads | SEP-40 style: `depth`, `depths`, `fresh_depth`, `last_timestamp` |
-| Tests | 84 (67 engine/API/publisher, 9 oracle contract, 8 demo lender) |
+| Tests | 166 (124 workspace, 11 oracle contract, 23 depth guard, 8 demo lender) |
 
 The scan is network-bound: the maths is four orders of magnitude faster than the I/O.
 
@@ -87,15 +86,15 @@ The scan is network-bound: the maths is four orders of magnitude faster than the
 - **Identity from first principles.** Issuers are checked against their own `stellar.toml`
   (SEP-1); pool tokens must equal Stellar Asset Contract ids derived locally from the
   network id. Impostor tokens with the same code are rejected.
-- **No venue is its own reference.** Every venue is measured from the median price of the
-  venues that hold real depth; a thin venue cannot move it, and pushing one venue can only
-  make the others look thinner.
-- **Manipulation can only lower the figure.** Published depth is the 7-day minimum, so
-  liquidity parked for one measurement cannot raise it.
+- **One reference price.** Every venue is measured from the upper median of the venues that hold
+  real depth; a thin venue cannot move it. A token with one deep market sets its own reference,
+  which is stated as a limit (`METHODOLOGY.md` §4).
+- **Brief liquidity cannot raise the figure.** Published depth is the 7-day minimum, so liquidity
+  parked for one measurement changes nothing.
 - **Fails closed.** Stale data, thin windows or an unreadable oracle publish nothing.
 - **Every rounding understates depth.** Fixed-point, no floats.
 
-## 7. What only this does
+## 7. Next to other tools
 
 | | Price oracles (Reflector, RedStone NAV) | Oracle Shield | Damper | **Orbit** |
 | --- | --- | --- | --- | --- |
@@ -122,8 +121,7 @@ tested. The history cannot be rebuilt at all: depth that was not recorded is gon
 - Proven end to end: a lending pool that refuses collateral the market cannot absorb.
 - On-chain: oracle deployed on testnet carrying live mainnet figures
   ([`deployments/testnet.md`](deployments/testnet.md)). Mainnet after an external audit.
-- Next: audit of the contract and publisher, then mainnet; stable and concentrated pools;
-  hosting around the clock.
+- Next: audit of the contract and publisher, then mainnet; order books from a second source.
 
 ## Running the demo
 

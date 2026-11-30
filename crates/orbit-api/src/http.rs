@@ -447,7 +447,7 @@ struct CapQuery {
     safety_bps: Option<u32>,
 }
 
-/// Liquidatable collateral at a liquidation bonus, now and as the 24h minimum, and a
+/// Liquidatable collateral at a liquidation bonus, now and as the windowed minimum, and a
 /// recommended cap. The cap is built from the windowed minimum only: if the window lacks
 /// coverage there is no recommendation.
 async fn cap(
@@ -514,7 +514,7 @@ async fn cap(
         "window": window,
         "recommended_cap_usd": recommended,
         "meaning": "Collateral above liquidatable_usd cannot be liquidated on Stellar at this \
-                    bonus without the lender taking the loss. The cap uses the 24h minimum, \
+                    bonus without the lender taking the loss. The cap uses the windowed (7-day) minimum, \
                     reduced by safety_bps.",
     }))
     .into_response()

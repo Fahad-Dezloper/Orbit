@@ -9,7 +9,7 @@ There are two very different ways to attack a depth figure.
 | --- | --- | --- |
 | What the attacker does | Gets Orbit to report buyers that are not there | Adds real buyers, lets Orbit measure them, removes them when it matters |
 | Kind of defence | Layered checks: several must fail at once | Economic: make it cost real money |
-| Today | Hard | Slow, not yet expensive |
+| Today | Hard | Slow: a week of real buyers, in public |
 
 ## Making Orbit lie: six things at once
 
@@ -18,7 +18,7 @@ There are two very different ways to attack a depth figure.
     Every pool's claims are checked against what the token contracts say it holds.
   </Card>
   <Card title="SDEX and AMM prices" icon="chart-line">
-    The price comes from many markets, never just one.
+    A thin market cannot set the price. Tokens with one deep market are listed in the limits.
   </Card>
   <Card title="Three data providers" icon="server">
     Pool data rotates across sorobanrpc.com, Gateway.fm and Lightsail.
@@ -29,8 +29,8 @@ There are two very different ways to attack a depth figure.
   <Card title="Issuer's website" icon="globe">
     Only tokens the issuer lists itself are counted.
   </Card>
-  <Card title="A full day of buyers" icon="clock">
-    Random reading times and the day's lowest figure.
+  <Card title="A full week of buyers" icon="clock">
+    Random reading times and the lowest figure of 7 days.
   </Card>
 </CardGroup>
 
@@ -42,13 +42,17 @@ signatures.
 
 **Timed spoofing** (adding buyers just before a reading): fixed by random reading times.
 
-**Patient capital** (keeping real buyers for a day, then pulling them in the same ledger as a
-borrow): open. $1M parked for 48 hours costs about $250 to $300 in interest. Planned fixes:
+**Patient capital** (keeping real buyers in place, then pulling them in the same ledger as a
+borrow): slower, but still open. Parking $1M for a week costs roughly $900 in interest at 4.5%,
+plus the risk that someone sells into it. What is built:
 
-- **Slow up, fast down**: a figure may rise only after 7 days of steady depth and falls on the
+- **Slow up, fast down** (on): a figure rises only after 7 days of steady depth and falls on the
   first low reading.
-- **Owner limits**: count only a share of depth from any single account or LP position.
-- **Age filter**: count only order-book offers resting for hours.
+- **Owner limits** (optional, off): count only a share of order-book depth from any one account.
+- **Age filter** (optional, off): count only order-book offers that have rested a set time.
+
+The two filters are off because they also remove honest market makers: most RWA books are one
+account that reprices constantly. Limits per AMM liquidity provider are not built.
 
 **Liquidity leaving under stress** (as on 10 October 2025): any trailing figure describes the
 past. Orbit is best for sizing new exposure, not predicting the next hour.
